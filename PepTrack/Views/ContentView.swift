@@ -11,9 +11,11 @@ import Combine
 // The main content for the app
 struct ContentView: View {
     @StateObject private var nutritionData = NutritionData()
+//    @EnvironmentObject var nutritionData: NutritionData
     @State private var selectedFood: Food? // Selected item
     @State private var showingSearch = false // Show search view
     @State private var showingHistory = false // Show history view
+    @State private var showingProgress = false // Show progress page
     
     let apiKey = "tdfxlUFDJIHrDDIe4ay0jCL6jurwB5bFoo4yLGiT"
     
@@ -80,6 +82,23 @@ struct ContentView: View {
                         .cornerRadius(12)
                     }
                     
+                    Button(action: {
+                        showingProgress = true
+                    }) {
+                        HStack {
+                            Image(systemName: "chart.bar.fill")
+                                .font(.title2)
+                            Text("Progress")
+                                .font(.title3)
+                                .fontWeight(.semibold)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding()
+                        .background(Color.orange)
+                        .foregroundColor(.white)
+                        .cornerRadius(12)
+                    }
+                    
                     Spacer()
                 }
                 .padding(.horizontal)
@@ -91,6 +110,9 @@ struct ContentView: View {
             }
             .sheet(isPresented: $showingHistory) {
                 HistoryView(nutritionData: nutritionData)
+            }
+            .sheet(isPresented: $showingProgress) {
+                ProgressPage(nutritionData: nutritionData)
             }
             .sheet(item: $selectedFood) { food in
                 FoodDetailView(food: food, nutritionData: nutritionData)
