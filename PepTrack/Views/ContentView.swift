@@ -16,6 +16,7 @@ struct ContentView: View {
     @State private var showingSearch = false // Show search view
     @State private var showingHistory = false // Show history view
     @State private var showingProgress = false // Show progress page
+
     
     let apiKey = "tdfxlUFDJIHrDDIe4ay0jCL6jurwB5bFoo4yLGiT"
     
@@ -112,7 +113,8 @@ struct ContentView: View {
                 HistoryView(nutritionData: nutritionData)
             }
             .sheet(isPresented: $showingProgress) {
-                ProgressPage(nutritionData: nutritionData)
+//                ProgressPage(nutritionData: nutritionData)
+                ProgressLineGraphs(nutritionData: nutritionData)
             }
             .sheet(item: $selectedFood) { food in
                 FoodDetailView(food: food, nutritionData: nutritionData)

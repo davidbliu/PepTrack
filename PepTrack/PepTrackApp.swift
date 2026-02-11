@@ -14,6 +14,7 @@ struct PepTrackApp: App {
     var body: some Scene {
         WindowGroup {
 //            ProgressPage(nutritionData: nutritionData)
+//              ProgressLineGraphs(nutritionData: nutritionData)
             ContentView()
                 .environmentObject(nutritionData)
         }
