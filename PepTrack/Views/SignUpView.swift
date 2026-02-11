@@ -8,6 +8,8 @@
 import SwiftUI
 
 struct SignUpView: View {
+    @Binding var showSignUp: Bool
+    
     @State private var email = ""
     @State private var fullname = ""
     @State private var password = ""
@@ -18,7 +20,7 @@ struct SignUpView: View {
     var body: some View {
         VStack {
             Image("Pepcheck")
-                .resizable() 
+                .resizable()
                 .scaledToFill()
                 .frame(width: 100, height: 120)
                 .padding(.vertical, 32)
@@ -97,7 +99,7 @@ struct SignUpView: View {
             Spacer()
             
             Button {
-                dismiss()
+                showSignUp = false
             } label: {
                 HStack {
                     Text("Already have an account?")
@@ -140,6 +142,7 @@ extension SignUpView: AuthentificationFormProtocol {
 
 struct SignUpView_Previews: PreviewProvider {
     static var previews: some View {
-        SignUpView()
+        SignUpView(showSignUp: .constant(true))
+            .environmentObject(AuthViewModel())
     }
 }

@@ -1,100 +1,42 @@
 //
 //  ContentView.swift
-//  PepTrack
+//  SignUp
 //
-//  Created by UCSC on 1/27/26.
+//  Created by Lena Frez on 2/1/26.
 //
 
 import SwiftUI
-import Combine
 
-// The main content for the app
 struct ContentView: View {
-    @StateObject private var nutritionData = NutritionData()
-    @State private var selectedFood: Food? // Selected item
-    @State private var showingSearch = false // Show search view
-    @State private var showingHistory = false // Show history view
-    
-    let apiKey = "tdfxlUFDJIHrDDIe4ay0jCL6jurwB5bFoo4yLGiT"
-    
+    @EnvironmentObject var viewModel: AuthViewModel
+
+    // Controls whether we're on Login or Sign Up when logged out
+    @State private var showSignUp = false
+
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 16) {
-                
-                // Compact Goals Display
-                NutritionGoalsSummary(nutritionData: nutritionData)
-                    .padding(.horizontal)
-                
-                // Main Menu Buttons Search, History, and Add (which will have sub menus for 'Groups' and 'Item')
-                VStack(spacing: 20) {
-                    Spacer()
-                    
-                    Button(action: {
-                        showingSearch = true
-                    }) {
-                        HStack {
-                            Image(systemName: "magnifyingglass")
-                                .font(.title2)
-                            Text("Search")
-                                .font(.title3)
-                                .fontWeight(.semibold)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding()
-                        .background(Color.blue)
-                        .foregroundColor(.white)
-                        .cornerRadius(12)
-                    }
-                    
-                    Button(action: {
-                        showingHistory = true
-                    }) {
-                        HStack {
-                            Image(systemName: "clock")
-                                .font(.title2)
-                            Text("History")
-                                .font(.title3)
-                                .fontWeight(.semibold)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding()
-                        .background(Color.green)
-                        .foregroundColor(.white)
-                        .cornerRadius(12)
-                    }
-                    
-                    Button(action: {
-                        // Add action. I will implement this later
-                    }) {
-                        HStack {
-                            Image(systemName: "plus.circle.fill")
-                                .font(.title2)
-                            Text("Add")
-                                .font(.title3)
-                                .fontWeight(.semibold)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding()
-                        .background(Color.purple)
-                        .foregroundColor(.white)
-                        .cornerRadius(12)
-                    }
-                    
-                    Spacer()
+        Group {
+            // 1) Logged out: show Login or Sign Up
+            if viewModel.userSession == nil {
+                if showSignUp {
+                    SignUpView(showSignUp: $showSignUp)   // Sign up screen
+                } else {
+                    LogInView(showSignUp: $showSignUp)    // Login screen
                 }
-                .padding(.horizontal)
-            }
-            .padding()
-            .navigationTitle("PepTrack")
-            .sheet(isPresented: $showingSearch) {
-                SearchView(nutritionData: nutritionData)
-            }
-            .sheet(isPresented: $showingHistory) {
-                HistoryView(nutritionData: nutritionData)
-            }
-            .sheet(item: $selectedFood) { food in
-                FoodDetailView(food: food, nutritionData: nutritionData)
+
+            // 2) Logged in, but user object not loaded yet
+            } else if viewModel.currentUser == nil {
+                ProgressView()
+
+            // 3) Logged in + user loaded: onboarding or dashboard
+            } else {
+                let completed = viewModel.currentUser?.hasCompletedOnboarding ?? false
+                if completed {
+                    DashboardView()
+                } else {
+                    OnboardingFlowView()
+                }
             }
         }
+        .padding()
     }
 }

@@ -8,6 +8,8 @@
 import SwiftUI
 
 struct LogInView: View {
+    @Binding var showSignUp: Bool
+    
     @State private var email = ""
     @State private var password = ""
     @EnvironmentObject var viewModel: AuthViewModel
@@ -62,9 +64,8 @@ struct LogInView: View {
                 Spacer()
                 
                 // sign up button
-                NavigationLink {
-                    SignUpView()
-                        .navigationBarBackButtonHidden(true)
+                Button {
+                    showSignUp = true
                 } label: {
                     HStack {
                         Text("Don't have an account?")
@@ -90,6 +91,7 @@ extension LogInView: AuthentificationFormProtocol {
 
 struct LogIn_Previews: PreviewProvider {
     static var previews: some View {
-        LogInView()
+        LogInView(showSignUp: .constant(false))
+            .environmentObject(AuthViewModel())
     }
 }
