@@ -9,6 +9,7 @@ import SwiftUI
 
 struct ContentView: View {
     @EnvironmentObject var viewModel: AuthViewModel
+    @EnvironmentObject var nutritionData: NutritionData
 
     // Controls whether we're on Login or Sign Up when logged out
     @State private var showSignUp = false
@@ -32,6 +33,9 @@ struct ContentView: View {
                 let completed = viewModel.currentUser?.hasCompletedOnboarding ?? false
                 if completed {
                     DashboardView()
+                        .task {
+                            await nutritionData.loadHistoryForCurrentUser()
+                        }
                 } else {
                     OnboardingFlowView()
                 }

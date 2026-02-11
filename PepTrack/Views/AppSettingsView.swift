@@ -10,6 +10,7 @@ import SwiftUI
 struct AppSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var viewModel: AuthViewModel
+    @EnvironmentObject var nutritionData: NutritionData
 
     @AppStorage("hasCompletedOnboarding") private var hasCompletedOnboarding = false
     @AppStorage("onboardingData") private var onboardingDataJSON: String = ""
@@ -19,6 +20,10 @@ struct AppSettingsView: View {
             List {
                 Section("Account") {
                     Button(role: .destructive) {
+                        // Clear local state so it doesn't "bleed" into the next user session
+                        nutritionData.reset(saveToFirestore: false)
+                        nutritionData.clearHistory()
+
                         dismiss()
                         viewModel.signOut()
                     } label: {

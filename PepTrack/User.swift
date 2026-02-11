@@ -11,7 +11,7 @@ struct User: Identifiable, Codable {
     let id: String
     let fullname: String
     let email: String
-    var hasCompletedOnboarding: Bool? = false
+    var hasCompletedOnboarding: Bool = false
     
     var initials: String {
         let formatter = PersonNameComponentsFormatter()

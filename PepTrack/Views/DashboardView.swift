@@ -44,6 +44,10 @@ struct DashboardView: View {
                 }
             }
         }
+        .task {
+            await nutritionData.loadDailyTotalsForCurrentUser()
+            await nutritionData.loadHistoryForCurrentUser()
+        }
         .sheet(item: $activeSheet) { sheet in
             switch sheet {
             case .enterMeal:
@@ -51,6 +55,7 @@ struct DashboardView: View {
                     .environmentObject(nutritionData)
             case .settings:
                 AppSettingsView()
+                    .environmentObject(nutritionData)
             }
         }
     }

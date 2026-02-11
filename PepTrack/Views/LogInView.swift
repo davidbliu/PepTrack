@@ -13,6 +13,7 @@ struct LogInView: View {
     @State private var email = ""
     @State private var password = ""
     @EnvironmentObject var viewModel: AuthViewModel
+    @EnvironmentObject var nutritionData: NutritionData
     
     
     var body: some View {
@@ -42,7 +43,13 @@ struct LogInView: View {
                 // sign in button
                 Button {
                     Task {
-                        try await viewModel.signIn(withEmail: email, password: password)
+                        do {
+                            try await viewModel.signIn(withEmail: email, password: password)
+                            await nutritionData.loadDailyTotalsForCurrentUser()
+                            await nutritionData.loadHistoryForCurrentUser()
+                        } catch {
+                            print("DEBUG: Login failed with error \(error.localizedDescription)")
+                        }
                     }
                 } label: {
                     HStack{
@@ -93,5 +100,6 @@ struct LogIn_Previews: PreviewProvider {
     static var previews: some View {
         LogInView(showSignUp: .constant(false))
             .environmentObject(AuthViewModel())
+            .environmentObject(NutritionData())
     }
 }

@@ -7,6 +7,8 @@
 
 import SwiftUI
 import Combine
+import FirebaseAuth
+import FirebaseFirestore
 
 // Structure to store logged food items
 struct LoggedFood: Identifiable, Codable {
@@ -34,11 +36,53 @@ class NutritionData: ObservableObject {
     
     @Published var foodHistory: [LoggedFood] = []
     
-    func reset() {
+    private var cancellables = Set<AnyCancellable>()
+    private var authListenerHandle: AuthStateDidChangeListenerHandle?
+
+    init() {
+        Publishers.CombineLatest4($calories, $carbohydrates, $fat, $protein)
+            .dropFirst()
+            .debounce(for: .milliseconds(400), scheduler: RunLoop.main)
+            .sink { [weak self] _, _, _, _ in
+                guard let self else { return }
+                Task {
+                    await self.saveDailyTotalsForToday()
+                }
+            }
+            .store(in: &cancellables)
+        
+        // Keep NutritionData in sync with the currently signed-in Firebase user
+        authListenerHandle = Auth.auth().addStateDidChangeListener { [weak self] _, user in
+            guard let self else { return }
+            
+            Task {
+                if user == nil {
+                    await MainActor.run {
+                        self.calories = 0.0
+                        self.carbohydrates = 0.0
+                        self.fat = 0.0
+                        self.protein = 0.0
+                        self.foodHistory = []
+                    }
+                } else {
+                    await self.loadDailyTotalsForCurrentUser()
+                    await self.loadHistoryForCurrentUser()
+                }
+            }
+        }
+    }
+    
+    func reset(saveToFirestore: Bool = true) {
         calories = 0.0
         carbohydrates = 0.0
         fat = 0.0
         protein = 0.0
+        
+        if saveToFirestore {
+            Task {
+                await saveDailyTotalsForToday()
+            }
+        }
     }
     
     func addToHistory(food: Food) {
@@ -49,5 +93,161 @@ class NutritionData: ObservableObject {
         if foodHistory.count > 20 {
             foodHistory = Array(foodHistory.prefix(20))
         }
+        
+        Task {
+            await saveLoggedFood(loggedFood)
+            await saveDailyTotalsForToday()
+        }
+    }
+    
+    func clearHistory() {
+        foodHistory = []
+    }
+    
+    func loadHistoryForCurrentUser() async {
+        guard let uid = Auth.auth().currentUser?.uid else {
+            await MainActor.run {
+                self.foodHistory = []
+            }
+            return
+        }
+        
+        do {
+            let snapshot = try await Firestore.firestore()
+                .collection("users")
+                .document(uid)
+                .collection("foodHistory")
+                .order(by: "timestamp", descending: true)
+                .limit(to: 20)
+                .getDocuments()
+            
+            let items: [LoggedFood] = snapshot.documents.compactMap { doc -> LoggedFood? in
+                let data = doc.data()
+                
+                guard
+                    let ts = (data["timestamp"] as? Timestamp)?.dateValue(),
+                    let idString = data["id"] as? String,
+                    let uuid = UUID(uuidString: idString),
+                    let foodData = data["foodData"] as? Data,
+                    let food = try? JSONDecoder().decode(Food.self, from: foodData)
+                else {
+                    return nil
+                }
+                
+                return LoggedFood(id: uuid, food: food, timestamp: ts)
+            }
+            
+            await MainActor.run {
+                self.foodHistory = items
+            }
+        } catch {
+            print("DEBUG: Failed to load food history with error \(error.localizedDescription)")
+        }
+    }
+    
+    func loadDailyTotalsForCurrentUser() async {
+        guard let uid = Auth.auth().currentUser?.uid else {
+            await MainActor.run {
+                self.calories = 0.0
+                self.carbohydrates = 0.0
+                self.fat = 0.0
+                self.protein = 0.0
+            }
+            return
+        }
+        
+        do {
+            let doc = try await Firestore.firestore()
+                .collection("users")
+                .document(uid)
+                .collection("dailyTotals")
+                .document(todayKey())
+                .getDocument()
+            
+            // IMPORTANT: if there's no doc (brand new user), force totals to 0
+            guard let data = doc.data() else {
+                await MainActor.run {
+                    self.calories = 0.0
+                    self.carbohydrates = 0.0
+                    self.fat = 0.0
+                    self.protein = 0.0
+                }
+                return
+            }
+            
+            let cals = data["calories"] as? Double ?? 0.0
+            let carbs = data["carbohydrates"] as? Double ?? 0.0
+            let fat = data["fat"] as? Double ?? 0.0
+            let protein = data["protein"] as? Double ?? 0.0
+            
+            await MainActor.run {
+                self.calories = cals
+                self.carbohydrates = carbs
+                self.fat = fat
+                self.protein = protein
+            }
+        } catch {
+            print("DEBUG: Failed to load daily totals with error \(error.localizedDescription)")
+        }
+    }
+    
+    private func saveLoggedFood(_ loggedFood: LoggedFood) async {
+        guard let uid = Auth.auth().currentUser?.uid else { return }
+        
+        do {
+            let foodData = try JSONEncoder().encode(loggedFood.food)
+            
+            let data: [String: Any] = [
+                "id": loggedFood.id.uuidString,
+                "timestamp": Timestamp(date: loggedFood.timestamp),
+                "foodData": foodData
+            ]
+            
+            try await Firestore.firestore()
+                .collection("users")
+                .document(uid)
+                .collection("foodHistory")
+                .document(loggedFood.id.uuidString)
+                .setData(data)
+        } catch {
+            print("DEBUG: Failed to save logged food with error \(error.localizedDescription)")
+        }
+    }
+    
+    private func saveDailyTotalsForToday() async {
+        guard let uid = Auth.auth().currentUser?.uid else { return }
+        
+        let data: [String: Any] = [
+            "calories": calories,
+            "carbohydrates": carbohydrates,
+            "fat": fat,
+            "protein": protein,
+            "updatedAt": Timestamp(date: Date())
+        ]
+        
+        do {
+            try await Firestore.firestore()
+                .collection("users")
+                .document(uid)
+                .collection("dailyTotals")
+                .document(todayKey())
+                .setData(data, merge: true)
+        } catch {
+            print("DEBUG: Failed to save daily totals with error \(error.localizedDescription)")
+        }
+    }
+    
+    private func todayKey() -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: Date())
+    }
+}
+
+private extension LoggedFood {
+    init(id: UUID, food: Food, timestamp: Date) {
+        self.id = id
+        self.food = food
+        self.timestamp = timestamp
     }
 }
