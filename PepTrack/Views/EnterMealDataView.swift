@@ -11,6 +11,7 @@ struct EnterMealDataView: View {
     @EnvironmentObject var nutritionData: NutritionData
     @Environment(\.dismiss) private var dismiss
 
+    @State private var selectedFoods: [FoodWithServings] = []
     @State private var showingSearch = false
     @State private var showingHistory = false
 
@@ -89,7 +90,11 @@ struct EnterMealDataView: View {
                 }
             }
             .sheet(isPresented: $showingSearch) {
-                SearchView(nutritionData: nutritionData)
+                SearchView(
+                    nutritionData: nutritionData,
+                    selectedFoods: $selectedFoods,
+                    isForMeal: true
+                )
             }
             .sheet(isPresented: $showingHistory) {
                 HistoryView(nutritionData: nutritionData)

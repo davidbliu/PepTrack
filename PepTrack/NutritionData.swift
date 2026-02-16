@@ -23,6 +23,70 @@ struct LoggedFood: Identifiable, Codable {
     }
 }
 
+// Structure to store food with serving size
+struct FoodWithServings: Identifiable, Codable {
+    let id: UUID
+    let food: Food
+    var servings: Double
+    
+    init(food: Food, servings: Double = 1.0) {
+        self.id = UUID()
+        self.food = food
+        self.servings = servings
+    }
+}
+
+// Structure to store a meal (group of foods)
+struct Meal: Identifiable, Codable {
+    let id: UUID
+    var name: String
+    var foodsWithServings: [FoodWithServings]
+    
+    init(name: String, foodsWithServings: [FoodWithServings] = []) {
+        self.id = UUID()
+        self.name = name
+        self.foodsWithServings = foodsWithServings
+    }
+    
+    // Calculate total nutrition for the meal
+    var totalCalories: Double {
+        foodsWithServings.reduce(0) { total, item in
+            let baseAmount = item.food.foodNutrients?.first(where: {
+                $0.name?.lowercased().contains("energy") ?? false ||
+                $0.name?.lowercased().contains("calories") ?? false
+            })?.amount ?? 0
+            return total + (baseAmount * item.servings)
+        }
+    }
+    
+    var totalProtein: Double {
+        foodsWithServings.reduce(0) { total, item in
+            let baseAmount = item.food.foodNutrients?.first(where: {
+                $0.name?.lowercased().contains("protein") ?? false
+            })?.amount ?? 0
+            return total + (baseAmount * item.servings)
+        }
+    }
+    
+    var totalCarbs: Double {
+        foodsWithServings.reduce(0) { total, item in
+            let baseAmount = item.food.foodNutrients?.first(where: {
+                $0.name?.lowercased().contains("carbohydrate") ?? false
+            })?.amount ?? 0
+            return total + (baseAmount * item.servings)
+        }
+    }
+    
+    var totalFat: Double {
+        foodsWithServings.reduce(0) { total, item in
+            let baseAmount = item.food.foodNutrients?.first(where: {
+                $0.name?.lowercased().contains("total lipid") ?? false
+            })?.amount ?? 0
+            return total + (baseAmount * item.servings)
+        }
+    }
+}
+
 class NutritionData: ObservableObject {
     @Published var calories: Double = 0.0
     @Published var carbohydrates: Double = 0.0
@@ -35,6 +99,8 @@ class NutritionData: ObservableObject {
     @Published var proteinGoal: Double = 50
     
     @Published var foodHistory: [LoggedFood] = []
+    @Published var meals: [Meal] = []
+    @Published var customFoods: [CustomFood] = []
     
     private var cancellables = Set<AnyCancellable>()
     private var authListenerHandle: AuthStateDidChangeListenerHandle?
@@ -241,6 +307,37 @@ class NutritionData: ObservableObject {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd"
         return formatter.string(from: Date())
+    }
+
+    func addMeal(_ meal: Meal) {
+        meals.append(meal)
+    }
+
+    func deleteMeal(_ meal: Meal) {
+        meals.removeAll { $0.id == meal.id }
+    }
+
+    func updateMeal(_ meal: Meal, newName: String, newFoods: [FoodWithServings]) {
+        if let index = meals.firstIndex(where: { $0.id == meal.id }) {
+            meals[index] = Meal(
+                name: newName,
+                foodsWithServings: newFoods
+            )
+        }
+    }
+
+    func addCustomFood(_ customFood: CustomFood) {
+        customFoods.append(customFood)
+    }
+
+    func updateCustomFood(_ customFood: CustomFood) {
+        if let index = customFoods.firstIndex(where: { $0.id == customFood.id }) {
+            customFoods[index] = customFood
+        }
+    }
+
+    func deleteCustomFood(_ customFood: CustomFood) {
+        customFoods.removeAll { $0.id == customFood.id }
     }
 }
 

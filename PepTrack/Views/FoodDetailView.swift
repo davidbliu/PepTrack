@@ -14,6 +14,7 @@ struct FoodDetailView: View {
     @ObservedObject var nutritionData: NutritionData
     @Environment(\.dismiss) var dismiss
     @State private var showingAddedAlert = false
+    @State private var servingAmount: Double = 1.0
     
     var body: some View {
         NavigationStack {
@@ -30,6 +31,20 @@ struct FoodDetailView: View {
                     Text("Published: \(food.publishedDate ?? "N/A")")
                         .font(.subheadline)
                         .foregroundColor(.secondary)
+                    
+                    Text("How many servings?")
+                        .font(.headline)
+                    
+                    Text("\(servingAmount, specifier: "%.1f") servings")
+                        .font(.title2)
+                        .bold()
+                    
+                    Slider(
+                        value: $servingAmount,
+                        in: 0.5...10,
+                        step: 0.5
+                    )
+                    .padding(.horizontal)
                     
                     // Add to Log button
                     Button(action: {
@@ -170,37 +185,39 @@ struct FoodDetailView: View {
             
             let unit = nutrient.unitName?.uppercased() ?? ""
             
+            let servingAmount = amount * servingAmount
+            
             // Match nutrient names to tracker categories and convert units if needed
             if !caloriesAdded && (name.contains("energy") || name.contains("calories")) {
                 // Convert kilojoules to kilocalories if needed (1 kcal = 4.184 kJ)
                 if unit.contains("KJ") {
-                    nutritionData.calories += amount / 4.184
+                    nutritionData.calories += servingAmount / 4.184
                 } else {
-                    nutritionData.calories += amount
+                    nutritionData.calories += servingAmount
                 }
                 caloriesAdded = true
             } else if !carbsAdded && name.contains("carbohydrate") {
                 // Convert to grams if needed
                 if unit.contains("MG") {
-                    nutritionData.carbohydrates += amount / 1000.0
+                    nutritionData.carbohydrates += servingAmount / 1000.0
                 } else {
-                    nutritionData.carbohydrates += amount
+                    nutritionData.carbohydrates += servingAmount
                 }
                 carbsAdded = true
             } else if !fatAdded && (name.contains("total lipid") || name.contains("fat")) {
                 // Convert to grams if needed
                 if unit.contains("MG") {
-                    nutritionData.fat += amount / 1000.0
+                    nutritionData.fat += servingAmount / 1000.0
                 } else {
-                    nutritionData.fat += amount
+                    nutritionData.fat += servingAmount
                 }
                 fatAdded = true
             } else if !proteinAdded && name.contains("protein") {
                 // Convert to grams if needed
                 if unit.contains("MG") {
-                    nutritionData.protein += amount / 1000.0
+                    nutritionData.protein += servingAmount / 1000.0
                 } else {
-                    nutritionData.protein += amount
+                    nutritionData.protein += servingAmount
                 }
                 proteinAdded = true
             }
