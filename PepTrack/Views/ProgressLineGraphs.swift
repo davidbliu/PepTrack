@@ -19,6 +19,8 @@ struct ProgressLineGraphs: View {
         NavigationStack { // Keep NavigationStack for the title
             ScrollView { // Only one ScrollView
                 VStack(spacing: 32) {
+                    // MARK: - Progress Summary Header
+                    ProgressSummaryHeader(nutritionData: nutritionData)
                     
                     // MARK: - Time Picker
                     Picker("Time", selection: $selectedTime) {
@@ -105,6 +107,50 @@ struct DataPoint: Identifiable {
     let id = UUID()
     let timeLabel: String
     let amount: Double
+}
+
+// MARK: - Progress Summary Header
+struct ProgressSummaryHeader: View {
+    @ObservedObject var nutritionData: NutritionData
+    
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            
+            // 🔥 Nutrition Streak
+            HStack {
+                Text("🔥 \(nutritionData.currentNutritionStreak) Day Nutrition Streak")
+                    .font(.headline)
+                Spacer()
+            }
+            
+            // 📝 Logging Streak
+            HStack {
+                Text("📝 \(nutritionData.currentLoggingStreak) Day Logging Streak")
+                    .font(.subheadline)
+                Spacer()
+            }
+            
+            Divider()
+            
+            // 🎯 Calorie Progress
+            VStack(alignment: .leading, spacing: 6) {
+                Text("🎯 \(Int(nutritionData.caloriePercentToday * 100))% of Calorie Goal")
+                
+                if nutritionData.caloriePercentToday >= 1.0 {
+                    Text("Goal reached for today!")
+                        .foregroundColor(.green)
+                } else {
+                    let remaining = nutritionData.calorieGoal - nutritionData.todayCalories
+                    Text("\(Int(remaining)) calories remaining")
+                        .foregroundColor(.orange)
+                }
+            }
+        }
+        .padding()
+        .background(.ultraThinMaterial)
+        .cornerRadius(16)
+        .shadow(radius: 4)
+    }
 }
 
 extension NutritionData {
@@ -195,5 +241,79 @@ extension NutritionData {
         }
         
         return total
+    }
+    
+    // MARK: - Today Totals
+
+    var todayFoods: [LoggedFood] {
+        let calendar = Calendar.current
+        return foodHistory.filter {
+            calendar.isDateInToday($0.timestamp)
+        }
+    }
+
+    var todayCalories: Double {
+        sumNutrient(todayFoods, nutrient: "calories")
+    }
+
+    var caloriePercentToday: Double {
+        guard calorieGoal > 0 else { return 0 }
+        return todayCalories / calorieGoal
+    }
+    
+    // MARK: - Logging Streak
+
+    var currentLoggingStreak: Int {
+        var streak = 0
+        let calendar = Calendar.current
+        var currentDate = Date()
+        
+        while true {
+            let foodsForDay = foodHistory.filter {
+                calendar.isDate($0.timestamp, inSameDayAs: currentDate)
+            }
+            
+            if foodsForDay.isEmpty {
+                break
+            }
+            
+            streak += 1
+            
+            guard let previous = calendar.date(byAdding: .day, value: -1, to: currentDate) else { break }
+            currentDate = previous
+        }
+        
+        return streak
+    }
+    // MARK: - Nutrition Streak
+
+    private func didMeetCalorieGoal(on date: Date) -> Bool {
+        let calendar = Calendar.current
+        
+        let foodsForDay = foodHistory.filter {
+            calendar.isDate($0.timestamp, inSameDayAs: date)
+        }
+        
+        let total = sumNutrient(foodsForDay, nutrient: "calories")
+        
+        let lowerBound = calorieGoal * 0.9
+        let upperBound = calorieGoal * 1.1
+        
+        return total >= lowerBound && total <= upperBound
+    }
+
+    var currentNutritionStreak: Int {
+        var streak = 0
+        let calendar = Calendar.current
+        var currentDate = Date()
+        
+        while didMeetCalorieGoal(on: currentDate) {
+            streak += 1
+            
+            guard let previous = calendar.date(byAdding: .day, value: -1, to: currentDate) else { break }
+            currentDate = previous
+        }
+        
+        return streak
     }
 }
