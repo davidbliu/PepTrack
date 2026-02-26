@@ -1,0 +1,124 @@
+//
+//  ProgressPage.swift
+//  PepTrack
+//
+//  Created by Marianne Chuang on 2/10/26.
+//
+// currently not being used
+
+import SwiftUI
+
+struct ProgressPage: View {
+    
+    // MARK: - Time Selection
+    @State private var selectedTime = "Today"
+    let timeOptions = ["Today", "Week", "Month"]
+    
+    @ObservedObject var nutritionData: NutritionData
+    @Environment(\.dismiss) var dismiss
+//    @EnvironmentObject var nutritionData: NutritionData
+    
+    
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 20) {
+                
+                // Segmented Control
+                Picker("Time", selection: $selectedTime) {
+                    ForEach(timeOptions, id: \.self) { option in
+                        Text(option)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal)
+                
+                
+                // Progress Cards
+                ProgressCard(
+                    title: "Calories",
+                    current: nutritionData.calories,
+                    goal: nutritionData.calorieGoal,
+                    color: .orange
+                )
+                
+                ProgressCard(
+                    title: "Carbohydrates",
+                    current: nutritionData.carbohydrates,
+                    goal: nutritionData.carbGoal,
+                    color: .orange
+                )
+
+                
+                ProgressCard(
+                    title: "Fat",
+                    current: nutritionData.fat,
+                    goal: nutritionData.fatGoal,
+                    color: .blue
+                )
+                
+                ProgressCard(
+                    title: "Protein",
+                    current: nutritionData.protein,
+                    goal: nutritionData.proteinGoal,
+                    color: .green
+                )
+                
+                Spacer()
+            }
+            .padding()
+            .navigationTitle("Progress")
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Done") {
+                        dismiss()  // closes the sheet
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct ProgressCard: View {
+    
+    let title: String
+    let current: Double
+    let goal: Double
+    let color: Color
+    
+    var progress: Double {
+        guard goal > 0 else { return 0 }
+        return min(current / goal, 1.0)
+    }
+    
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            
+            Text(title)
+                .font(.headline)
+            
+            Text("\(Int(current)) / \(Int(goal))")
+                .font(.subheadline)
+                .foregroundColor(.secondary)
+            
+            // Progress Bar
+            GeometryReader { geometry in
+                ZStack(alignment: .leading) {
+                    
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(Color.gray.opacity(0.2))
+                        .frame(height: 12)
+                    
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(color)
+                        .frame(width: geometry.size.width * progress, height: 12)
+                }
+            }
+            .frame(height: 12)
+        }
+        .padding()
+        .background(
+            RoundedRectangle(cornerRadius: 12)
+                .fill(Color(.systemGray6))
+        )
+    }
+}

@@ -38,6 +38,7 @@ private struct MainHomeView: View {
     @State private var showingSearch = false
     @State private var showingHistory = false
     @State private var showingManageCustom = false
+    @State private var showingProgress = false
 
     var body: some View {
         NavigationStack {
@@ -98,6 +99,23 @@ private struct MainHomeView: View {
                         .foregroundColor(.white)
                         .cornerRadius(12)
                     }
+                    // Adding button here because IDK where the other one is for graphs on the video
+                    Button {
+                        showingProgress = true
+                    } label: {
+                        HStack {
+                            Image(systemName: "chart.bar.fill")
+                                .font(.title2)
+                            Text("Progress")
+                                .font(.title3)
+                                .fontWeight(.semibold)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding()
+                        .background(Color.orange)
+                        .foregroundColor(.white)
+                        .cornerRadius(12)
+                    }
 
                     Spacer()
                 }
@@ -116,6 +134,9 @@ private struct MainHomeView: View {
             }
             .sheet(isPresented: $showingManageCustom) {
                 ManageCustomView(nutritionData: nutritionData)
+            }
+            .sheet(isPresented: $showingProgress) {
+                ProgressLineGraphs(nutritionData: nutritionData)
             }
         }
     }
