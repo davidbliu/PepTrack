@@ -15,7 +15,7 @@ struct LoggedFood: Identifiable, Codable {
     let id: UUID
     let food: Food
     let timestamp: Date
-    
+
     init(food: Food) {
         self.id = UUID()
         self.food = food
@@ -28,7 +28,7 @@ struct FoodWithServings: Identifiable, Codable {
     let id: UUID
     let food: Food
     var servings: Double
-    
+
     init(food: Food, servings: Double = 1.0) {
         self.id = UUID()
         self.food = food
@@ -41,13 +41,13 @@ struct Meal: Identifiable, Codable {
     let id: UUID
     var name: String
     var foodsWithServings: [FoodWithServings]
-    
+
     init(name: String, foodsWithServings: [FoodWithServings] = []) {
         self.id = UUID()
         self.name = name
         self.foodsWithServings = foodsWithServings
     }
-    
+
     // Calculate total nutrition for the meal
     var totalCalories: Double {
         foodsWithServings.reduce(0) { total, item in
@@ -58,7 +58,7 @@ struct Meal: Identifiable, Codable {
             return total + (baseAmount * item.servings)
         }
     }
-    
+
     var totalProtein: Double {
         foodsWithServings.reduce(0) { total, item in
             let baseAmount = item.food.foodNutrients?.first(where: {
@@ -67,7 +67,7 @@ struct Meal: Identifiable, Codable {
             return total + (baseAmount * item.servings)
         }
     }
-    
+
     var totalCarbs: Double {
         foodsWithServings.reduce(0) { total, item in
             let baseAmount = item.food.foodNutrients?.first(where: {
@@ -76,7 +76,7 @@ struct Meal: Identifiable, Codable {
             return total + (baseAmount * item.servings)
         }
     }
-    
+
     var totalFat: Double {
         foodsWithServings.reduce(0) { total, item in
             let baseAmount = item.food.foodNutrients?.first(where: {
@@ -92,16 +92,20 @@ class NutritionData: ObservableObject {
     @Published var carbohydrates: Double = 0.0
     @Published var fat: Double = 0.0
     @Published var protein: Double = 0.0
-    
+
     @Published var calorieGoal: Double = 2000
     @Published var carbGoal: Double = 250
     @Published var fatGoal: Double = 70
-    @Published var proteinGoal: Double = 50
-    
+    @Published var proteinGoal: Double = 120
+
     @Published var foodHistory: [LoggedFood] = []
     @Published var meals: [Meal] = []
     @Published var customFoods: [CustomFood] = []
-    
+
+    @Published private(set) var hasCustomGoalTargets: Bool = false
+
+    @Published var shouldPromptForNewGoal: Bool = false
+
     private var cancellables = Set<AnyCancellable>()
     private var authListenerHandle: AuthStateDidChangeListenerHandle?
 
@@ -116,11 +120,11 @@ class NutritionData: ObservableObject {
                 }
             }
             .store(in: &cancellables)
-        
+
         // Keep NutritionData in sync with the currently signed-in Firebase user
         authListenerHandle = Auth.auth().addStateDidChangeListener { [weak self] _, user in
             guard let self else { return }
-            
+
             Task {
                 if user == nil {
                     await MainActor.run {
@@ -129,47 +133,261 @@ class NutritionData: ObservableObject {
                         self.fat = 0.0
                         self.protein = 0.0
                         self.foodHistory = []
+                        self.meals = []
+                        self.customFoods = []
+
+                        self.calorieGoal = 2000
+                        self.proteinGoal = 120
+                        self.carbGoal = 250
+                        self.fatGoal = 70
+                        self.hasCustomGoalTargets = false
+
+                        self.shouldPromptForNewGoal = false
                     }
                 } else {
                     await self.loadDailyTotalsForCurrentUser()
                     await self.loadHistoryForCurrentUser()
+                    await self.loadGoalTargetsForCurrentUser()
+
+                    await MainActor.run {
+                        self.evaluateGoalAchievementPromptFromOnboardingCache()
+                    }
                 }
             }
         }
     }
-    
+
+    private func onboardingDataKey(for uid: String) -> String {
+        "onboardingData.\(uid)"
+    }
+
+    private func goalAchievementPromptKey(for uid: String) -> String {
+        "goalAchievementPrompt.\(uid)"
+    }
+
+    @MainActor
+    func evaluateGoalAchievementPromptFromOnboardingCache() {
+        guard let uid = Auth.auth().currentUser?.uid else { return }
+
+        let json = UserDefaults.standard.string(forKey: onboardingDataKey(for: uid)) ?? ""
+        guard !json.isEmpty, let data = json.data(using: .utf8) else { return }
+        guard let onboarding = try? JSONDecoder().decode(OnboardingData.self, from: data) else { return }
+
+        guard let current = onboarding.currentWeight,
+              let goal = onboarding.goalWeight else {
+            return
+        }
+
+        let achieved: Bool
+        switch onboarding.goal {
+        case .gainWeight:
+            achieved = current >= goal
+        case .loseWeight:
+            achieved = current <= goal
+        case .maintainWeight:
+            achieved = false
+        }
+
+        guard achieved else { return }
+
+        let signature = "\(onboarding.goal.rawValue)|\(goal)|\(onboarding.weightUnit?.rawValue ?? "")"
+        let alreadyPrompted = UserDefaults.standard.string(forKey: goalAchievementPromptKey(for: uid)) ?? ""
+        guard alreadyPrompted != signature else { return }
+
+        UserDefaults.standard.set(signature, forKey: goalAchievementPromptKey(for: uid))
+        shouldPromptForNewGoal = true
+    }
+
+    @MainActor
+    func acknowledgeGoalAchievementPrompt() {
+        shouldPromptForNewGoal = false
+    }
+
+    @MainActor
+    func applyMacroTargets(for goal: PrimaryGoal) {
+        if hasCustomGoalTargets { return }
+
+        switch goal {
+        case .maintainWeight:
+            calorieGoal = 2000
+            proteinGoal = 120
+            carbGoal = 250
+            fatGoal = 70
+
+        case .loseWeight:
+            calorieGoal = 1700
+            proteinGoal = 130
+            carbGoal = 200
+            fatGoal = 60
+
+        case .gainWeight:
+            calorieGoal = 2300
+            proteinGoal = 130
+            carbGoal = 300
+            fatGoal = 80
+        }
+    }
+
+    private func goalsDefaultsKey(for uid: String) -> String {
+        return "PepTrack.Goals.\(uid)"
+    }
+
+    private func saveGoalTargetsToLocalDefaults() {
+        guard let uid = Auth.auth().currentUser?.uid else { return }
+
+        let payload: [String: Any] = [
+            "calorieGoal": calorieGoal,
+            "proteinGoal": proteinGoal,
+            "carbGoal": carbGoal,
+            "fatGoal": fatGoal
+        ]
+
+        UserDefaults.standard.set(payload, forKey: goalsDefaultsKey(for: uid))
+    }
+
+    private func loadGoalTargetsFromLocalDefaults() -> Bool {
+        guard let uid = Auth.auth().currentUser?.uid else { return false }
+        guard let payload = UserDefaults.standard.dictionary(forKey: goalsDefaultsKey(for: uid)) else {
+            return false
+        }
+
+        func readDouble(_ key: String) -> Double? {
+            if let v = payload[key] as? Double { return v }
+            if let v = payload[key] as? Int { return Double(v) }
+            if let v = payload[key] as? NSNumber { return v.doubleValue }
+            if let v = payload[key] as? String, let d = Double(v) { return d }
+            return nil
+        }
+
+        let cal = readDouble("calorieGoal")
+        let pro = readDouble("proteinGoal")
+        let carb = readDouble("carbGoal")
+        let fat = readDouble("fatGoal")
+
+        if cal == nil && pro == nil && carb == nil && fat == nil {
+            return false
+        }
+
+        if let cal { calorieGoal = cal }
+        if let pro { proteinGoal = pro }
+        if let carb { carbGoal = carb }
+        if let fat { fatGoal = fat }
+
+        hasCustomGoalTargets = true
+        return true
+    }
+
+    func loadGoalTargetsForCurrentUser() async {
+        guard let uid = Auth.auth().currentUser?.uid else { return }
+
+        func readDouble(_ dict: [String: Any], _ key: String) -> Double? {
+            if let v = dict[key] as? Double { return v }
+            if let v = dict[key] as? Int { return Double(v) }
+            if let v = dict[key] as? Int64 { return Double(v) }
+            if let v = dict[key] as? NSNumber { return v.doubleValue }
+            if let v = dict[key] as? String, let d = Double(v) { return d }
+            return nil
+        }
+
+        do {
+            let doc = try await Firestore.firestore()
+                .collection("users")
+                .document(uid)
+                .collection("settings")
+                .document("goals")
+                .getDocument()
+
+            if let data = doc.data() {
+                let cal = readDouble(data, "calorieGoal")
+                let pro = readDouble(data, "proteinGoal")
+                let carb = readDouble(data, "carbGoal")
+                let fat = readDouble(data, "fatGoal")
+
+                await MainActor.run {
+                    if let cal { self.calorieGoal = cal }
+                    if let pro { self.proteinGoal = pro }
+                    if let carb { self.carbGoal = carb }
+                    if let fat { self.fatGoal = fat }
+
+                    if cal != nil || pro != nil || carb != nil || fat != nil {
+                        self.hasCustomGoalTargets = true
+                    }
+                }
+
+                await MainActor.run {
+                    self.saveGoalTargetsToLocalDefaults()
+                }
+                return
+            }
+        } catch {
+            print("DEBUG: Failed to load goal targets with error \(error.localizedDescription)")
+        }
+
+        await MainActor.run {
+            _ = self.loadGoalTargetsFromLocalDefaults()
+        }
+    }
+
+    func saveGoalTargetsForCurrentUser() async {
+        await MainActor.run {
+            self.hasCustomGoalTargets = true
+            self.saveGoalTargetsToLocalDefaults()
+        }
+
+        guard let uid = Auth.auth().currentUser?.uid else { return }
+
+        let data: [String: Any] = [
+            "calorieGoal": calorieGoal,
+            "proteinGoal": proteinGoal,
+            "carbGoal": carbGoal,
+            "fatGoal": fatGoal,
+            "updatedAt": Timestamp(date: Date())
+        ]
+
+        do {
+            try await Firestore.firestore()
+                .collection("users")
+                .document(uid)
+                .collection("settings")
+                .document("goals")
+                .setData(data, merge: true)
+        } catch {
+            print("DEBUG: Failed to save goal targets with error \(error.localizedDescription)")
+        }
+    }
+
     func reset(saveToFirestore: Bool = true) {
         calories = 0.0
         carbohydrates = 0.0
         fat = 0.0
         protein = 0.0
-        
+
         if saveToFirestore {
             Task {
                 await saveDailyTotalsForToday()
             }
         }
     }
-    
+
     func addToHistory(food: Food) {
         let loggedFood = LoggedFood(food: food)
         foodHistory.insert(loggedFood, at: 0) // Add to beginning
-        
+
         // Keep only last 20 items
         if foodHistory.count > 20 {
             foodHistory = Array(foodHistory.prefix(20))
         }
-        
+
         Task {
             await saveLoggedFood(loggedFood)
             await saveDailyTotalsForToday()
         }
     }
-    
+
     func clearHistory() {
         foodHistory = []
     }
-    
+
     func loadHistoryForCurrentUser() async {
         guard let uid = Auth.auth().currentUser?.uid else {
             await MainActor.run {
@@ -177,7 +395,7 @@ class NutritionData: ObservableObject {
             }
             return
         }
-        
+
         do {
             let snapshot = try await Firestore.firestore()
                 .collection("users")
@@ -186,10 +404,10 @@ class NutritionData: ObservableObject {
                 .order(by: "timestamp", descending: true)
                 .limit(to: 20)
                 .getDocuments()
-            
+
             let items: [LoggedFood] = snapshot.documents.compactMap { doc -> LoggedFood? in
                 let data = doc.data()
-                
+
                 guard
                     let ts = (data["timestamp"] as? Timestamp)?.dateValue(),
                     let idString = data["id"] as? String,
@@ -199,10 +417,10 @@ class NutritionData: ObservableObject {
                 else {
                     return nil
                 }
-                
+
                 return LoggedFood(id: uuid, food: food, timestamp: ts)
             }
-            
+
             await MainActor.run {
                 self.foodHistory = items
             }
@@ -210,7 +428,7 @@ class NutritionData: ObservableObject {
             print("DEBUG: Failed to load food history with error \(error.localizedDescription)")
         }
     }
-    
+
     func loadDailyTotalsForCurrentUser() async {
         guard let uid = Auth.auth().currentUser?.uid else {
             await MainActor.run {
@@ -221,7 +439,7 @@ class NutritionData: ObservableObject {
             }
             return
         }
-        
+
         do {
             let doc = try await Firestore.firestore()
                 .collection("users")
@@ -229,7 +447,7 @@ class NutritionData: ObservableObject {
                 .collection("dailyTotals")
                 .document(todayKey())
                 .getDocument()
-            
+
             // IMPORTANT: if there's no doc (brand new user), force totals to 0
             guard let data = doc.data() else {
                 await MainActor.run {
@@ -240,12 +458,12 @@ class NutritionData: ObservableObject {
                 }
                 return
             }
-            
+
             let cals = data["calories"] as? Double ?? 0.0
             let carbs = data["carbohydrates"] as? Double ?? 0.0
             let fat = data["fat"] as? Double ?? 0.0
             let protein = data["protein"] as? Double ?? 0.0
-            
+
             await MainActor.run {
                 self.calories = cals
                 self.carbohydrates = carbs
@@ -256,19 +474,19 @@ class NutritionData: ObservableObject {
             print("DEBUG: Failed to load daily totals with error \(error.localizedDescription)")
         }
     }
-    
+
     private func saveLoggedFood(_ loggedFood: LoggedFood) async {
         guard let uid = Auth.auth().currentUser?.uid else { return }
-        
+
         do {
             let foodData = try JSONEncoder().encode(loggedFood.food)
-            
+
             let data: [String: Any] = [
                 "id": loggedFood.id.uuidString,
                 "timestamp": Timestamp(date: loggedFood.timestamp),
                 "foodData": foodData
             ]
-            
+
             try await Firestore.firestore()
                 .collection("users")
                 .document(uid)
@@ -279,10 +497,10 @@ class NutritionData: ObservableObject {
             print("DEBUG: Failed to save logged food with error \(error.localizedDescription)")
         }
     }
-    
+
     private func saveDailyTotalsForToday() async {
         guard let uid = Auth.auth().currentUser?.uid else { return }
-        
+
         let data: [String: Any] = [
             "calories": calories,
             "carbohydrates": carbohydrates,
@@ -290,7 +508,7 @@ class NutritionData: ObservableObject {
             "protein": protein,
             "updatedAt": Timestamp(date: Date())
         ]
-        
+
         do {
             try await Firestore.firestore()
                 .collection("users")
@@ -302,7 +520,7 @@ class NutritionData: ObservableObject {
             print("DEBUG: Failed to save daily totals with error \(error.localizedDescription)")
         }
     }
-    
+
     private func todayKey() -> String {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd"

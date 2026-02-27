@@ -5,19 +5,20 @@
 //  Created by lauren liu on 2/4/26.
 //
 
-
 import SwiftUI
+import FirebaseAuth
+import FirebaseFirestore
 
 struct OnboardingFlowView: View {
     // App-level flag: show onboarding only once
     @AppStorage("hasCompletedOnboarding") private var hasCompletedOnboarding = false
-
     @AppStorage("onboardingData") private var onboardingDataJSON: String = ""
 
     private enum Step: Int, CaseIterable {
         case welcome = 0
         case goal
         case metrics
+        case weight
         case finish
     }
 
@@ -27,7 +28,36 @@ struct OnboardingFlowView: View {
     @State private var selectedGoal: PrimaryGoal? = nil
     @State private var selectedMetrics: Set<MetricPreference> = []
 
+    @State private var weightUnit: WeightUnit = .lb
+    @State private var currentWeightText: String = ""
+    @State private var goalWeightText: String = ""
+
     @EnvironmentObject var viewModel: AuthViewModel
+    @EnvironmentObject var nutritionData: NutritionData
+
+    private var uid: String? { Auth.auth().currentUser?.uid }
+
+    private var onboardingDataKey: String {
+        "onboardingData.\(uid ?? "unknown")"
+    }
+
+    private var hasCompletedOnboardingKey: String {
+        "hasCompletedOnboarding.\(uid ?? "unknown")"
+    }
+
+    private var goalAchievementPromptKey: String {
+        "goalAchievementPrompt.\(uid ?? "unknown")"
+    }
+
+    private var perUserOnboardingDataJSON: String {
+        get { UserDefaults.standard.string(forKey: onboardingDataKey) ?? "" }
+        nonmutating set { UserDefaults.standard.set(newValue, forKey: onboardingDataKey) }
+    }
+
+    private var perUserHasCompletedOnboarding: Bool {
+        get { UserDefaults.standard.bool(forKey: hasCompletedOnboardingKey) }
+        nonmutating set { UserDefaults.standard.set(newValue, forKey: hasCompletedOnboardingKey) }
+    }
 
     var body: some View {
         NavigationStack {
@@ -44,6 +74,8 @@ struct OnboardingFlowView: View {
                             goalStep
                         case .metrics:
                             metricsStep
+                        case .weight:
+                            weightStep
                         case .finish:
                             finishStep
                         }
@@ -91,9 +123,10 @@ private extension OnboardingFlowView {
 
     var progressText: String {
         switch step {
-        case .welcome: return "Step 0 of 2"
-        case .goal: return "Step 1 of 2"
-        case .metrics: return "Step 2 of 2"
+        case .welcome: return "Step 0 of 3"
+        case .goal: return "Step 1 of 3"
+        case .metrics: return "Step 2 of 3"
+        case .weight: return "Step 3 of 3"
         case .finish: return "Done"
         }
     }
@@ -106,8 +139,10 @@ private extension OnboardingFlowView {
             step = .welcome
         case .metrics:
             step = .goal
-        case .finish:
+        case .weight:
             step = .metrics
+        case .finish:
+            step = .weight
         }
     }
 
@@ -118,6 +153,8 @@ private extension OnboardingFlowView {
         case .goal:
             step = .metrics
         case .metrics:
+            step = .weight
+        case .weight:
             step = .finish
         case .finish:
             break
@@ -194,9 +231,40 @@ private extension OnboardingFlowView {
             }
 
             onboardingCard {
-                Text("You can add more in Settings later.")
+                Text("You can change these later.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    var weightStep: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Optional: Weight goals")
+                .font(.title2)
+                .fontWeight(.semibold)
+
+            Text("You can skip this now and add it later.")
+                .foregroundStyle(.secondary)
+
+            onboardingCard {
+                VStack(alignment: .leading, spacing: 12) {
+
+                    Picker("Units", selection: $weightUnit) {
+                        Text("lbs").tag(WeightUnit.lb)
+                        Text("kg").tag(WeightUnit.kg)
+                    }
+                    .pickerStyle(.segmented)
+
+                    TextField("Current weight (\(weightUnit.displayName))", text: $currentWeightText)
+                        .keyboardType(.decimalPad)
+                        .textFieldStyle(.roundedBorder)
+
+                    TextField("Goal weight (\(weightUnit.displayName))", text: $goalWeightText)
+                        .keyboardType(.decimalPad)
+                        .textFieldStyle(.roundedBorder)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -231,6 +299,19 @@ private extension OnboardingFlowView {
                             .multilineTextAlignment(.trailing)
                             .fontWeight(.semibold)
                     }
+
+                    if let weightSummaryText {
+                        Divider()
+
+                        HStack(alignment: .top) {
+                            Text("Weight")
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text(weightSummaryText)
+                                .multilineTextAlignment(.trailing)
+                                .fontWeight(.semibold)
+                        }
+                    }
                 }
             }
 
@@ -246,6 +327,32 @@ private extension OnboardingFlowView {
             .map { $0.rawValue }
             .sorted()
             .joined(separator: ", ")
+    }
+
+    var weightSummaryText: String? {
+        let current = parseOptionalDouble(currentWeightText)
+        let goal = parseOptionalDouble(goalWeightText)
+
+        if current == nil && goal == nil { return nil }
+
+        let unit = weightUnit.displayName
+        if let current, let goal {
+            return "\(formatWeight(current)) → \(formatWeight(goal)) \(unit)"
+        } else if let current {
+            return "\(formatWeight(current)) \(unit)"
+        } else if let goal {
+            return "Goal: \(formatWeight(goal)) \(unit)"
+        } else {
+            return nil
+        }
+    }
+
+    func formatWeight(_ value: Double) -> String {
+        if value == floor(value) {
+            return String(format: "%.0f", value)
+        } else {
+            return String(format: "%.1f", value)
+        }
     }
 }
 
@@ -280,6 +387,7 @@ private extension OnboardingFlowView {
         case .welcome: return "Get Started"
         case .goal: return "Next"
         case .metrics: return "Next"
+        case .weight: return "Next"
         case .finish: return "Finish"
         }
     }
@@ -292,6 +400,8 @@ private extension OnboardingFlowView {
             return selectedGoal != nil
         case .metrics:
             return !selectedMetrics.isEmpty
+        case .weight:
+            return true
         case .finish:
             return true
         }
@@ -301,32 +411,71 @@ private extension OnboardingFlowView {
         switch step {
         case .welcome:
             goNext()
-
         case .goal:
             goNext()
-
         case .metrics:
             goNext()
-
+        case .weight:
+            goNext()
         case .finish:
             saveAndFinish()
         }
     }
 
+    func parseOptionalDouble(_ s: String) -> Double? {
+        let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return Double(trimmed)
+    }
+
     func saveAndFinish() {
         guard let goal = selectedGoal else { return }
 
-        let data = OnboardingData(goal: goal, metrics: selectedMetrics)
+        let data = OnboardingData(
+            goal: goal,
+            metrics: selectedMetrics,
+            weightUnit: weightUnit,
+            currentWeight: parseOptionalDouble(currentWeightText),
+            goalWeight: parseOptionalDouble(goalWeightText)
+        )
+
+        nutritionData.applyMacroTargets(for: goal)
 
         do {
             let encoded = try JSONEncoder().encode(data)
-            onboardingDataJSON = String(data: encoded, encoding: .utf8) ?? ""
-            hasCompletedOnboarding = true
+            perUserOnboardingDataJSON = String(data: encoded, encoding: .utf8) ?? ""
+            perUserHasCompletedOnboarding = true
         } catch {
-            hasCompletedOnboarding = true
+            perUserHasCompletedOnboarding = true
         }
-        
+
+        UserDefaults.standard.removeObject(forKey: goalAchievementPromptKey)
+
+        onboardingDataJSON = ""
+        hasCompletedOnboarding = false
+
         Task {
+            if let uid = Auth.auth().currentUser?.uid {
+                let payload: [String: Any] = [
+                    "goal": goal.rawValue,
+                    "metrics": Array(selectedMetrics).map { $0.rawValue },
+                    "weightUnit": weightUnit.rawValue,
+                    "currentWeight": parseOptionalDouble(currentWeightText) as Any,
+                    "goalWeight": parseOptionalDouble(goalWeightText) as Any,
+                    "updatedAt": Timestamp(date: Date())
+                ]
+                do {
+                    try await Firestore.firestore()
+                        .collection("users")
+                        .document(uid)
+                        .collection("settings")
+                        .document("onboarding")
+                        .setData(payload, merge: true)
+                } catch {
+                    print("DEBUG: Failed to save onboarding settings with error \(error.localizedDescription)")
+                }
+            }
+
             await viewModel.setOnboardingCompleted()
         }
     }

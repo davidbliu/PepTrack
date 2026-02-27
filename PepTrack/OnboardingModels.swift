@@ -16,12 +16,30 @@ enum PrimaryGoal: String, CaseIterable, Codable {
 enum MetricPreference: String, CaseIterable, Codable, Hashable {
     case calories = "Calories"
     case protein = "Protein"
-    case hydration = "Hydration"
-    case micros = "Micros"
-    case macros = "Macros"
+    case carbs = "Carbs"
+    case fat = "Fat"
+
+    static var allCases: [MetricPreference] {
+        [.calories, .protein, .carbs, .fat]
+    }
+}
+
+enum WeightUnit: String, CaseIterable, Codable {
+    case lb
+    case kg
+
+    var displayName: String {
+        switch self {
+        case .lb: return "lbs"
+        case .kg: return "kg"
+        }
+    }
 }
 
 struct OnboardingData: Codable {
     var goal: PrimaryGoal
     var metrics: Set<MetricPreference>
+    var weightUnit: WeightUnit?
+    var currentWeight: Double?
+    var goalWeight: Double?
 }

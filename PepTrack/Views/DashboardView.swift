@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import FirebaseAuth
 
 struct DashboardView: View {
     @EnvironmentObject var nutritionData: NutritionData
@@ -17,29 +18,46 @@ struct DashboardView: View {
     private enum ActiveSheet: Identifiable {
         case enterMeal
         case settings
+        case changeGoals
+
         var id: Int { hashValue }
     }
 
     @State private var activeSheet: ActiveSheet? = nil
 
+    private var uid: String? { Auth.auth().currentUser?.uid }
+
+    private var onboardingDataKey: String {
+        "onboardingData.\(uid ?? "unknown")"
+    }
+
+    private var perUserOnboardingDataJSON: String {
+        UserDefaults.standard.string(forKey: onboardingDataKey) ?? ""
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 16) {
+                VStack(alignment: .leading, spacing: 16) {
                     headerSection
-                    actionButtons
-                    widgetsFromOnboardingSection
+                    statusHeader
+                    todayCard
+                    goalsSection
                 }
-                .padding()
+                .padding(.horizontal)
+                .padding(.top, 8)
+                .padding(.bottom, 24)
             }
+            .background(Color(.systemGroupedBackground))
+            .navigationTitle("Dashboard")
             .navigationBarTitleDisplayMode(.inline)
-
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         activeSheet = .settings
                     } label: {
                         Image(systemName: "gearshape")
+                            .font(.headline)
                     }
                 }
             }
@@ -47,225 +65,294 @@ struct DashboardView: View {
         .task {
             await nutritionData.loadDailyTotalsForCurrentUser()
             await nutritionData.loadHistoryForCurrentUser()
+            await MainActor.run {
+                nutritionData.evaluateGoalAchievementPromptFromOnboardingCache()
+            }
         }
         .sheet(item: $activeSheet) { sheet in
             switch sheet {
             case .enterMeal:
                 EnterMealDataView()
                     .environmentObject(nutritionData)
+
             case .settings:
                 AppSettingsView()
                     .environmentObject(nutritionData)
+
+            case .changeGoals:
+                ChangeGoalsView()
+                    .environmentObject(nutritionData)
             }
+        }
+        .alert("You reached your goal! 🎉", isPresented: $nutritionData.shouldPromptForNewGoal) {
+            
+            Button("Change goals") {
+                nutritionData.acknowledgeGoalAchievementPrompt()
+                activeSheet = .changeGoals
+            }
+            Button("Update weights") {
+                nutritionData.acknowledgeGoalAchievementPrompt()
+                activeSheet = .changeGoals
+            }
+
+            Button("Not now", role: .cancel) {
+                nutritionData.acknowledgeGoalAchievementPrompt()
+            }
+        } message: {
+            Text("Do you want to change your goal or update your goal weight?")
         }
     }
 }
 
 private extension DashboardView {
-
     var onboardingData: OnboardingData? {
-        guard !onboardingDataJSON.isEmpty else { return nil }
-        guard let data = onboardingDataJSON.data(using: .utf8) else { return nil }
+        guard !perUserOnboardingDataJSON.isEmpty else { return nil }
+        guard let data = perUserOnboardingDataJSON.data(using: .utf8) else { return nil }
         return try? JSONDecoder().decode(OnboardingData.self, from: data)
     }
 
-    enum WidgetType: String, Hashable {
-        case calories = "Calories"
-        case protein = "Protein"
-        case hydration = "Hydration"
-        case macros = "Macros"
-        case micros = "Micros"
+    var selectedDashboardMetrics: Set<MetricPreference> {
+        let metrics = onboardingData?.metrics ?? []
+        if metrics.isEmpty {
+            return [.calories, .protein, .carbs, .fat]
+        }
+        return metrics
     }
 
-    func widgetsToShow(from onboarding: OnboardingData?) -> [WidgetType] {
-        guard let onboarding else { return [.macros, .hydration, .micros] }
-
-        var widgets: [WidgetType] = onboarding.metrics.compactMap { pref in
-            switch pref {
-            case .calories: return .calories
-            case .protein: return .protein
-            case .hydration: return .hydration
-            case .macros: return .macros
-            case .micros: return .micros
-            }
-        }
-
-        if widgets.isEmpty { widgets = [.macros] }
-
-        switch onboarding.goal {
-        case .gainWeight:
-            widgets.sort {
-                if $0 == .protein { return true }
-                if $1 == .protein { return false }
-                if $0 == .calories { return true }
-                if $1 == .calories { return false }
-                return $0.rawValue < $1.rawValue
-            }
-        case .loseWeight:
-            widgets.sort {
-                if $0 == .calories { return true }
-                if $1 == .calories { return false }
-                if $0 == .protein { return true }
-                if $1 == .protein { return false }
-                return $0.rawValue < $1.rawValue
-            }
-        case .maintainWeight:
-            widgets.sort { $0.rawValue < $1.rawValue }
-        }
-
-        return widgets
+    func shows(_ metric: MetricPreference) -> Bool {
+        selectedDashboardMetrics.contains(metric)
     }
 }
 
 private extension DashboardView {
-
     var headerSection: some View {
         let name = viewModel.currentUser?.fullname ?? "User"
 
         return VStack(alignment: .leading, spacing: 6) {
             Text("Welcome, \(name)!")
-                .font(.title2)
-                .fontWeight(.semibold)
+                .font(.largeTitle)
+                .fontWeight(.bold)
 
-            if let onboardingData {
-                Text("Goal: \(onboardingData.goal.rawValue)")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            } else {
-                Text("Ready to log your next meal?")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
+            Text("Goal: \(onboardingData?.goal.rawValue ?? "—")")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 8)
     }
 
-    var actionButtons: some View {
-        VStack(spacing: 12) {
-            Button {
-                activeSheet = .enterMeal
-            } label: {
-                dashboardActionCard(
-                    title: "Enter meal data",
-                    subtitle: "Search, history, add"
-                )
-            }
-            .buttonStyle(.plain)
+    var statusHeader: some View {
+        VStack(alignment: .leading, spacing: 12) {
 
-            NavigationLink {
-                Text("Progress View (TODO)")
-            } label: {
-                dashboardActionCard(
-                    title: "Track your progress",
-                    subtitle: "See trends over time"
-                )
-            }
-
-            NavigationLink {
-                Text("Recommendations View (TODO)")
-            } label: {
-                dashboardActionCard(
-                    title: "Your recommendations",
-                    subtitle: "Personalized suggestions"
-                )
-            }
-        }
-    }
-
-    var widgetsFromOnboardingSection: some View {
-        let widgets = widgetsToShow(from: onboardingData)
-        let showsMacros = widgets.contains(.macros)
-
-        let filtered: [WidgetType] = {
-            if showsMacros {
-                return widgets.filter { $0 != .calories && $0 != .protein }
-            } else {
-                return widgets
-            }
-        }()
-
-        return VStack(alignment: .leading, spacing: 10) {
-            Text("Your dashboard widgets")
+            Text("Today’s goals")
                 .font(.headline)
 
-            VStack(spacing: 12) {
-                ForEach(filtered, id: \.self) { w in
-                    widgetView(for: w)
+            VStack(spacing: 10) {
+                if shows(.calories) {
+                    statusRow(
+                        systemImage: "flame.fill",
+                        tint: .orange,
+                        label: "Calories",
+                        current: nutritionData.calories,
+                        goal: nutritionData.calorieGoal
+                    )
+                }
+
+                if shows(.protein) {
+                    statusRow(
+                        systemImage: "p.circle.fill",
+                        tint: .green,
+                        label: "Protein",
+                        current: nutritionData.protein,
+                        goal: nutritionData.proteinGoal
+                    )
+                }
+
+                if shows(.carbs) {
+                    statusRow(
+                        systemImage: "c.circle.fill",
+                        tint: .blue,
+                        label: "Carbs",
+                        current: nutritionData.carbohydrates,
+                        goal: nutritionData.carbGoal
+                    )
+                }
+
+                if shows(.fat) {
+                    statusRow(
+                        systemImage: "f.circle.fill",
+                        tint: .yellow,
+                        label: "Fat",
+                        current: nutritionData.fat,
+                        goal: nutritionData.fatGoal
+                    )
                 }
             }
         }
         .padding()
-        .background(.ultraThinMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .background(
+            LinearGradient(
+                colors: [
+                    Color(.secondarySystemGroupedBackground),
+                    Color(.tertiarySystemGroupedBackground)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 20))
     }
 
-    @ViewBuilder
-    func widgetView(for widget: WidgetType) -> some View {
-        switch widget {
-        case .macros:
-            DashboardMacroRingsCard(nutritionData: nutritionData)
-
-        case .calories:
-            let current = nutritionData.calories
-            let goal = nutritionData.calorieGoal
-            let p = min(max(current / max(goal, 1), 0), 1)
-
-            DashboardRingRow(
-                ringTitle: "Cal",
-                title: "Calories",
-                subtitle: "Daily intake",
-                valueText: "\(String(format: "%.0f", current)) / \(String(format: "%.0f", goal)) kcal",
-                progress: p
-            )
-
-        case .protein:
-            let current = nutritionData.protein
-            let goal = nutritionData.proteinGoal
-            let p = min(max(current / max(goal, 1), 0), 1)
-
-            DashboardRingRow(
-                ringTitle: "Pro",
-                title: "Protein",
-                subtitle: "Daily intake",
-                valueText: "\(String(format: "%.0f", current)) / \(String(format: "%.0f", goal)) g",
-                progress: p
-            )
-
-        case .hydration:
-            DashboardRingRow(
-                ringTitle: "Hyd",
-                title: "Hydration",
-                subtitle: "Coming soon",
-                valueText: "Coming soon",
-                progress: nil
-            )
-
-        case .micros:
-            DashboardRingRow(
-                ringTitle: "Mic",
-                title: "Micros",
-                subtitle: "Coming soon",
-                valueText: "Coming soon",
-                progress: nil
-            )
-        }
-    }
-
-    func dashboardActionCard(title: String, subtitle: String) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title)
+    var todayCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Today")
                     .font(.headline)
-                Text(subtitle)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+
+                Spacer()
+
+                if shows(.calories) {
+                    Text("\(format0(nutritionData.calories)) / \(format0(nutritionData.calorieGoal)) kcal")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
             }
-            Spacer()
-            Image(systemName: "chevron.right")
-                .foregroundStyle(.secondary)
+
+            if shows(.calories) {
+                ProgressView(value: caloriesProgress)
+                    .tint(Color.orange)
+            }
+
+            if shows(.calories) && (shows(.protein) || shows(.carbs) || shows(.fat)) {
+                Divider()
+            }
+
+            if shows(.protein) {
+                macroProgressRow(
+                    title: "Protein",
+                    value: nutritionData.protein,
+                    goal: nutritionData.proteinGoal,
+                    tint: Color.green,
+                    unit: "g"
+                )
+            }
+
+            if shows(.carbs) {
+                macroProgressRow(
+                    title: "Carbs",
+                    value: nutritionData.carbohydrates,
+                    goal: nutritionData.carbGoal,
+                    tint: Color.blue,
+                    unit: "g"
+                )
+            }
+
+            if shows(.fat) {
+                macroProgressRow(
+                    title: "Fat",
+                    value: nutritionData.fat,
+                    goal: nutritionData.fatGoal,
+                    tint: Color.yellow,
+                    unit: "g"
+                )
+            }
         }
         .padding()
-        .background(.ultraThinMaterial)
+        .background(Color(.secondarySystemGroupedBackground))
         .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+
+    var goalsSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Goals")
+                .font(.headline)
+                .foregroundStyle(.secondary)
+
+            NavigationLink {
+                GoalDetailView()
+                    .environmentObject(nutritionData)
+            } label: {
+                GoalOverviewCard(
+                    nutritionData: nutritionData,
+                    onboardingData: onboardingData
+                )
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}
+
+private extension DashboardView {
+
+    func statusRow(
+        systemImage: String,
+        tint: Color,
+        label: String,
+        current: Double,
+        goal: Double
+    ) -> some View {
+
+        let safeGoal = max(goal, 1)
+        let percent = Int((current / safeGoal * 100).rounded())
+
+        let message: String
+        if percent >= 100 {
+            message = "\(label) goal met!"
+        } else {
+            message = "\(percent)% of today’s \(label.lowercased()) goal"
+        }
+
+        return HStack(spacing: 12) {
+            Image(systemName: systemImage)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(tint)
+
+            Text(message)
+                .font(.subheadline)
+                .fontWeight(.semibold)
+
+            Spacer()
+        }
+        .padding(.vertical, 12)
+        .padding(.horizontal, 14)
+        .background(Color(.tertiarySystemFill))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+
+    var caloriesProgress: Double {
+        let safeGoal = max(nutritionData.calorieGoal, 1)
+        return min(max(nutritionData.calories / safeGoal, 0), 1)
+    }
+
+    func macroProgressRow(
+        title: String,
+        value: Double,
+        goal: Double,
+        tint: Color,
+        unit: String
+    ) -> some View {
+        let safeGoal = max(goal, 1)
+        let p = min(max(value / safeGoal, 0), 1)
+
+        return VStack(spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(title)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+
+                Spacer()
+
+                Text("\(format0(value)) / \(format0(goal)) \(unit)")
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+            }
+
+            ProgressView(value: p)
+                .tint(tint)
+        }
+    }
+
+    func format0(_ v: Double) -> String {
+        String(format: "%.0f", v)
     }
 }

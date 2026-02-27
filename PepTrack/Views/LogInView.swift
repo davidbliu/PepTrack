@@ -18,71 +18,119 @@ struct LogInView: View {
     
     var body: some View {
         NavigationStack{
-            VStack{
-                // image
-                Image("Pepcheck")
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: 200, height: 200)
-                    .padding(.vertical, 50)
-                // form fields
-                VStack(spacing: 24) {
-                    InputView(text: $email,
-                              title:"Email Address",
-                              placeholder: "name@example.com")
-                    .autocapitalization(.none)
-                    
-                    InputView(text: $password,
-                              title: "Password",
-                              placeholder: "Enter your password",
-                              isSecureField: true)
-                }
-                .padding(.horizontal)
-                .padding(.top, 12)
-                
-                // sign in button
-                Button {
-                    Task {
-                        do {
-                            try await viewModel.signIn(withEmail: email, password: password)
-                            await nutritionData.loadDailyTotalsForCurrentUser()
-                            await nutritionData.loadHistoryForCurrentUser()
-                        } catch {
-                            print("DEBUG: Login failed with error \(error.localizedDescription)")
+            ZStack {
+                LinearGradient(
+                    colors: [
+                        Color(.systemBackground),
+                        Color(.systemGroupedBackground)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .ignoresSafeArea()
+
+                VStack {
+                    Spacer(minLength: 40)
+
+                    // image
+                    VStack(spacing: 16) {
+                        Image("Pepcheck")
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 150, height: 150)
+                            .clipShape(RoundedRectangle(cornerRadius: 34, style: .continuous))
+                            .shadow(radius: 14, y: 8)
+
+                        VStack(spacing: 4) {
+                                Text("Welcome to")
+                                    .font(.system(size: 18, weight: .semibold, design: .rounded))
+                                    .foregroundStyle(.secondary)
+
+                                Text("PEPTRACK")
+                                    .font(.system(size: 32, weight: .bold, design: .rounded))
+                                    .tracking(1.4)
+                            }
+                            .padding(.top, 4)
+
+                        Text("Track nutrition. Hit your goals. Stay consistent.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 26)
+                    }
+
+                    Spacer()
+
+                    VStack(spacing: 18) {
+                        // form fields
+                        VStack(spacing: 24) {
+                            InputView(text: $email,
+                                      title:"Email Address",
+                                      placeholder: "name@example.com")
+                            .autocapitalization(.none)
+                            
+                            InputView(text: $password,
+                                      title: "Password",
+                                      placeholder: "Enter your password",
+                                      isSecureField: true)
+                        }
+                        .padding(.top, 12)
+                        
+                        // sign in button
+                        Button {
+                            UIApplication.shared.sendAction(
+                                #selector(UIResponder.resignFirstResponder),
+                                to: nil, from: nil, for: nil
+                            )
+
+                            Task {
+                                do {
+                                    try await viewModel.signIn(withEmail: email, password: password)
+                                    await nutritionData.loadDailyTotalsForCurrentUser()
+                                    await nutritionData.loadHistoryForCurrentUser()
+                                } catch {
+                                    print("DEBUG: Login failed with error \(error.localizedDescription)")
+                                }
+                            }
+                        } label: {
+                            HStack{
+                                Text("SIGN IN")
+                                    .fontWeight(.semibold)
+                                Image(systemName: "arrow.right")
+                            }
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 52)
+                            .padding(.horizontal, 16)
+                        }
+                        .background(Color(.systemBlue))
+                        .disabled(!formIsValid)
+                        .opacity(formIsValid ? 1.0 : 0.5)
+                        .cornerRadius(14)
+                        .padding(.top, 8)
+                        
+                        // sign up button
+                        Button {
+                            showSignUp = true
+                        } label: {
+                            HStack {
+                                Text("Don't have an account?")
+                                Text("Sign Up")
+                                    .fontWeight(.bold)
+                            }
+                            .font(.system(size: 14))
                         }
                     }
-                } label: {
-                    HStack{
-                        Text("SIGN IN")
-                            .fontWeight(.semibold)
-                        Image(systemName: "arrow.right")
-                    }
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 48)
-                    .padding(.horizontal, 16)
+                    .padding(18)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 22, style: .continuous)
+                            .stroke(Color(.separator).opacity(0.25), lineWidth: 1)
+                    )
+                    .padding(.bottom, 24)
                 }
-                .background(Color(.systemBlue))
-                .disabled(!formIsValid)
-                .opacity(formIsValid ? 1.0 : 0.5)
-                .cornerRadius(10)
-                .padding(.top, 24)
-                
-                Spacer()
-                
-                // sign up button
-                Button {
-                    showSignUp = true
-                } label: {
-                    HStack {
-                        Text("Don't have an account?")
-                        Text("Sign Up")
-                            .fontWeight(.bold)
-                    }
-                    .font(.system(size: 14))
-                }
+                .padding(.horizontal, 18)
             }
-            
         }
     }
 }

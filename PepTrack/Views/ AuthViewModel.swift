@@ -34,6 +34,61 @@ class AuthViewModel: ObservableObject {
         UserDefaults.standard.set("", forKey: "onboardingData")
     }
     
+    private func onboardingDataKey(for uid: String) -> String {
+        "onboardingData.\(uid)"
+    }
+    
+    private func hasCompletedOnboardingKey(for uid: String) -> String {
+        "hasCompletedOnboarding.\(uid)"
+    }
+    
+    private func rehydrateOnboardingCacheFromFirestore(uid: String) async {
+        do {
+            let doc = try await Firestore.firestore()
+                .collection("users")
+                .document(uid)
+                .collection("settings")
+                .document("onboarding")
+                .getDocument()
+
+            guard let data = doc.data() else { return }
+
+            let goalRaw = data["goal"] as? String
+            let metricsRaw = data["metrics"] as? [String]
+            let weightUnitRaw = data["weightUnit"] as? String
+            let currentWeight = data["currentWeight"] as? Double
+            let goalWeight = data["goalWeight"] as? Double
+
+            guard
+                let goalRaw,
+                let goal = PrimaryGoal(rawValue: goalRaw)
+            else {
+                return
+            }
+
+            let metrics: Set<MetricPreference> = Set((metricsRaw ?? []).compactMap { MetricPreference(rawValue: $0) })
+            let weightUnit: WeightUnit? = {
+                guard let weightUnitRaw else { return nil }
+                return WeightUnit(rawValue: weightUnitRaw)
+            }()
+
+            let onboarding = OnboardingData(
+                goal: goal,
+                metrics: metrics,
+                weightUnit: weightUnit,
+                currentWeight: currentWeight,
+                goalWeight: goalWeight
+            )
+
+            if let encoded = try? JSONEncoder().encode(onboarding),
+               let json = String(data: encoded, encoding: .utf8) {
+                UserDefaults.standard.set(json, forKey: onboardingDataKey(for: uid))
+            }
+        } catch {
+            print("DEBUG: Failed to rehydrate onboarding cache with error \(error.localizedDescription)")
+        }
+    }
+    
     func signIn(withEmail email: String, password: String) async throws {
         do {
             let result = try await Auth.auth().signIn(withEmail: email, password: password)
@@ -90,6 +145,14 @@ class AuthViewModel: ObservableObject {
             .document(uid)
             .getDocument() else { return }
         self.currentUser = try? snapshot.data(as: User.self)
+        
+        let completed = snapshot.data()?["hasCompletedOnboarding"] as? Bool ?? false
+        UserDefaults.standard.set(completed, forKey: hasCompletedOnboardingKey(for: uid))
+        
+        let local = UserDefaults.standard.string(forKey: onboardingDataKey(for: uid)) ?? ""
+        if local.isEmpty {
+            await rehydrateOnboardingCacheFromFirestore(uid: uid)
+        }
     }
     
     func setOnboardingCompleted() async {
@@ -101,6 +164,7 @@ class AuthViewModel: ObservableObject {
                 .updateData([
                     "hasCompletedOnboarding": true
                 ])
+            UserDefaults.standard.set(true, forKey: hasCompletedOnboardingKey(for: uid))
             await fetchUser()
         } catch {
             print("DEBUG: Failed to update onboarding status with error \(error.localizedDescription)")
@@ -116,6 +180,7 @@ class AuthViewModel: ObservableObject {
                 .updateData([
                     "hasCompletedOnboarding": false
                 ])
+            UserDefaults.standard.set(false, forKey: hasCompletedOnboardingKey(for: uid))
             await fetchUser()
         } catch {
             print("DEBUG: Failed to reset onboarding status with error \(error.localizedDescription)")
