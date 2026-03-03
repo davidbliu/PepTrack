@@ -58,6 +58,14 @@ struct DashboardView: View {
     private var onboardingDataKey: String {
         "onboardingData.\(uid ?? "unknown")"
     }
+    
+    private var isCoveringDashboard: Bool {
+        activeSheet != nil
+        || showingSearch
+        || showingManageCustom
+        || showingProgress
+        || selectedFood != nil
+    }
 
     private var perUserOnboardingDataJSON: String {
         UserDefaults.standard.string(forKey: onboardingDataKey) ?? ""
@@ -133,14 +141,12 @@ struct DashboardView: View {
                 checkForMissedMacroCelebrations()
             }
         }
-
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
             resetCelebrationsIfNeeded()
             DispatchQueue.main.async {
                 checkForMissedMacroCelebrations()
             }
         }
-
         .onChange(of: nutritionData.shouldPromptForNewGoal) { _, newValue in
             if newValue {
                 DispatchQueue.main.async {
@@ -169,7 +175,10 @@ struct DashboardView: View {
             handleMetricCrossing(metric: .fat, oldValue: lastFat, newValue: newValue)
             lastFat = newValue
         }
-        .sheet(item: $activeSheet) { sheet in
+
+        .sheet(item: $activeSheet, onDismiss: {
+            handleReturnedToDashboardFromSheet()
+        }) { sheet in
             switch sheet {
             case .enterMeal:
                 EnterMealDataView()
@@ -188,16 +197,24 @@ struct DashboardView: View {
                     .environmentObject(nutritionData)
             }
         }
-        .sheet(isPresented: $showingSearch) {
+        .sheet(isPresented: $showingSearch, onDismiss: {
+            handleReturnedToDashboardFromSheet()
+        }) {
             SearchView(nutritionData: nutritionData, selectedFoods: $selectedFoods, isForMeal: false)
         }
-        .sheet(item: $selectedFood) { food in
+        .sheet(item: $selectedFood, onDismiss: {
+            handleReturnedToDashboardFromSheet()
+        }) { food in
             FoodDetailView(food: food, nutritionData: nutritionData)
         }
-        .sheet(isPresented: $showingManageCustom) {
+        .sheet(isPresented: $showingManageCustom, onDismiss: {
+            handleReturnedToDashboardFromSheet()
+        }) {
             ManageCustomView(nutritionData: nutritionData)
         }
-        .sheet(isPresented: $showingProgress) {
+        .sheet(isPresented: $showingProgress, onDismiss: {
+            handleReturnedToDashboardFromSheet()
+        }) {
             ProgressLineGraphs(nutritionData: nutritionData)
         }
 
@@ -252,6 +269,11 @@ private extension DashboardView {
 
     private func presentPopup(_ popup: Popup) {
         guard popup != .none else { return }
+
+        if isCoveringDashboard {
+            queuedPopup = popup
+            return
+        }
 
         if showPopup {
             queuedPopup = popup
@@ -432,7 +454,7 @@ private extension DashboardView {
         }
 
         pulseMetric(metric)
-        
+
         let metricName: String = {
             switch metric {
             case .calories: return "calorie"
@@ -473,7 +495,9 @@ private extension DashboardView {
         guard completed == total else { return }
 
         setCelebratedAllTargetsToday(true)
+
         pendingBigCelebration = true
+
         presentPopup(.macroAllDone)
     }
 
@@ -528,18 +552,36 @@ private extension DashboardView {
 
     func pulseMetric(_ metric: MetricPreference) {
         let id = metricId(metric)
+
         withAnimation(.easeOut(duration: 0.18)) {
-            _ = pulsingMetricIds.remove(id)
+            _ = pulsingMetricIds.insert(id)
         }
+
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) {
-            _ = withAnimation(.easeOut(duration: 0.18)) {
-                pulsingMetricIds.remove(id)
+            withAnimation(.easeOut(duration: 0.18)) {
+                _ = pulsingMetricIds.remove(id)
             }
         }
     }
-
+    
     func isPulsing(_ metric: MetricPreference) -> Bool {
         pulsingMetricIds.contains(metricId(metric))
+    }
+
+    func handleReturnedToDashboardFromSheet() {
+        resetCelebrationsIfNeeded()
+
+        showPopup = false
+        activePopup = .none
+
+        DispatchQueue.main.async {
+            checkForMissedMacroCelebrations()
+
+            if let next = queuedPopup {
+                queuedPopup = nil
+                presentPopup(next)
+            }
+        }
     }
 }
 

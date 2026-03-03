@@ -42,8 +42,8 @@ struct Meal: Identifiable, Codable {
     var name: String
     var foodsWithServings: [FoodWithServings]
 
-    init(name: String, foodsWithServings: [FoodWithServings] = []) {
-        self.id = UUID()
+    init(id: UUID = UUID(), name: String, foodsWithServings: [FoodWithServings] = []) {
+        self.id = id
         self.name = name
         self.foodsWithServings = foodsWithServings
     }
@@ -103,13 +103,15 @@ class NutritionData: ObservableObject {
     @Published var customFoods: [CustomFood] = []
 
     @Published private(set) var hasCustomGoalTargets: Bool = false
-
     @Published var shouldPromptForNewGoal: Bool = false
 
     private var cancellables = Set<AnyCancellable>()
     private var authListenerHandle: AuthStateDidChangeListenerHandle?
 
     private var suppressAutosave: Bool = false
+
+    private var db: Firestore { Firestore.firestore() }
+    private var uid: String? { Auth.auth().currentUser?.uid }
 
     init() {
         Publishers.CombineLatest4($calories, $carbohydrates, $fat, $protein)
@@ -138,6 +140,7 @@ class NutritionData: ObservableObject {
                         self.carbohydrates = 0.0
                         self.fat = 0.0
                         self.protein = 0.0
+
                         self.foodHistory = []
                         self.meals = []
                         self.customFoods = []
@@ -156,6 +159,8 @@ class NutritionData: ObservableObject {
                     await self.loadDailyTotalsForCurrentUser()
                     await self.loadHistoryForCurrentUser()
                     await self.loadGoalTargetsForCurrentUser()
+                    await self.loadCustomFoodsForCurrentUser()
+                    await self.loadMealsForCurrentUser()
 
                     await MainActor.run {
                         self.evaluateGoalAchievementPromptFromOnboardingCache()
@@ -376,9 +381,7 @@ class NutritionData: ObservableObject {
         suppressAutosave = false
 
         if saveToFirestore {
-            Task {
-                await saveDailyTotalsForToday()
-            }
+            Task { await saveDailyTotalsForToday() }
         }
     }
 
@@ -393,17 +396,14 @@ class NutritionData: ObservableObject {
         suppressAutosave = false
 
         if saveToFirestore {
-            Task {
-                await saveDailyTotalsForToday()
-            }
+            Task { await saveDailyTotalsForToday() }
         }
     }
 
     func addToHistory(food: Food) {
         let loggedFood = LoggedFood(food: food)
-        foodHistory.insert(loggedFood, at: 0) // Add to beginning
+        foodHistory.insert(loggedFood, at: 0)
 
-        // Keep only last 20 items
         if foodHistory.count > 20 {
             foodHistory = Array(foodHistory.prefix(20))
         }
@@ -420,9 +420,7 @@ class NutritionData: ObservableObject {
 
     func loadHistoryForCurrentUser() async {
         guard let uid = Auth.auth().currentUser?.uid else {
-            await MainActor.run {
-                self.foodHistory = []
-            }
+            await MainActor.run { self.foodHistory = [] }
             return
         }
 
@@ -451,9 +449,7 @@ class NutritionData: ObservableObject {
                 return LoggedFood(id: uuid, food: food, timestamp: ts)
             }
 
-            await MainActor.run {
-                self.foodHistory = items
-            }
+            await MainActor.run { self.foodHistory = items }
         } catch {
             print("DEBUG: Failed to load food history with error \(error.localizedDescription)")
         }
@@ -463,12 +459,10 @@ class NutritionData: ObservableObject {
         guard let uid = Auth.auth().currentUser?.uid else {
             await MainActor.run {
                 self.suppressAutosave = true
-
                 self.calories = 0.0
                 self.carbohydrates = 0.0
                 self.fat = 0.0
                 self.protein = 0.0
-
                 self.suppressAutosave = false
             }
             return
@@ -482,16 +476,13 @@ class NutritionData: ObservableObject {
                 .document(todayKey())
                 .getDocument()
 
-            // IMPORTANT: if there's no doc (brand new user), force totals to 0
             guard let data = doc.data() else {
                 await MainActor.run {
                     self.suppressAutosave = true
-
                     self.calories = 0.0
                     self.carbohydrates = 0.0
                     self.fat = 0.0
                     self.protein = 0.0
-
                     self.suppressAutosave = false
                 }
                 return
@@ -504,12 +495,10 @@ class NutritionData: ObservableObject {
 
             await MainActor.run {
                 self.suppressAutosave = true
-
                 self.calories = cals
                 self.carbohydrates = carbs
                 self.fat = fat
                 self.protein = protein
-
                 self.suppressAutosave = false
             }
         } catch {
@@ -569,35 +558,160 @@ class NutritionData: ObservableObject {
         return formatter.string(from: Date())
     }
 
+    // make sure custom foods save even when logging out and back in
+    private func customFoodsRef(uid: String) -> CollectionReference {
+        db.collection("users").document(uid).collection("customFoods")
+    }
+
+    func loadCustomFoodsForCurrentUser() async {
+        guard let uid else {
+            await MainActor.run { self.customFoods = [] }
+            return
+        }
+
+        do {
+            let snapshot = try await customFoodsRef(uid: uid)
+                .order(by: "createdDate", descending: true)
+                .getDocuments()
+
+            let items: [CustomFood] = snapshot.documents.compactMap { doc in
+                let data = doc.data()
+                guard let blob = data["customFoodData"] as? Data else { return nil }
+                return try? JSONDecoder().decode(CustomFood.self, from: blob)
+            }
+
+            await MainActor.run { self.customFoods = items }
+        } catch {
+            print("DEBUG: Failed to load custom foods with error \(error.localizedDescription)")
+            await MainActor.run { self.customFoods = [] }
+        }
+    }
+
+    private func saveCustomFoodToFirestore(_ customFood: CustomFood) async {
+        guard let uid else { return }
+        do {
+            let blob = try JSONEncoder().encode(customFood)
+
+            let data: [String: Any] = [
+                "id": customFood.id.uuidString,
+                "name": customFood.name,
+                "createdDate": Timestamp(date: customFood.createdDate),
+                "customFoodData": blob,
+                "updatedAt": Timestamp(date: Date())
+            ]
+
+            try await customFoodsRef(uid: uid)
+                .document(customFood.id.uuidString)
+                .setData(data, merge: true)
+        } catch {
+            print("DEBUG: Failed to save custom food with error \(error.localizedDescription)")
+        }
+    }
+
+    private func deleteCustomFoodFromFirestore(_ customFood: CustomFood) async {
+        guard let uid else { return }
+        do {
+            try await customFoodsRef(uid: uid)
+                .document(customFood.id.uuidString)
+                .delete()
+        } catch {
+            print("DEBUG: Failed to delete custom food with error \(error.localizedDescription)")
+        }
+    }
+
+    // make sure meals save when logging out and back in
+    private func mealsRef(uid: String) -> CollectionReference {
+        db.collection("users").document(uid).collection("meals")
+    }
+
+    func loadMealsForCurrentUser() async {
+        guard let uid else {
+            await MainActor.run { self.meals = [] }
+            return
+        }
+
+        do {
+            let snapshot = try await mealsRef(uid: uid)
+                .order(by: "updatedAt", descending: true)
+                .getDocuments()
+
+            let items: [Meal] = snapshot.documents.compactMap { doc in
+                let data = doc.data()
+                guard let blob = data["mealData"] as? Data else { return nil }
+                return try? JSONDecoder().decode(Meal.self, from: blob)
+            }
+
+            await MainActor.run { self.meals = items }
+        } catch {
+            print("DEBUG: Failed to load meals with error \(error.localizedDescription)")
+            await MainActor.run { self.meals = [] }
+        }
+    }
+
+    private func saveMealToFirestore(_ meal: Meal) async {
+        guard let uid else { return }
+        do {
+            let blob = try JSONEncoder().encode(meal)
+
+            let data: [String: Any] = [
+                "id": meal.id.uuidString,
+                "name": meal.name,
+                "mealData": blob,
+                "updatedAt": Timestamp(date: Date())
+            ]
+
+            try await mealsRef(uid: uid)
+                .document(meal.id.uuidString)
+                .setData(data, merge: true)
+        } catch {
+            print("DEBUG: Failed to save meal with error \(error.localizedDescription)")
+        }
+    }
+
+    private func deleteMealFromFirestore(_ meal: Meal) async {
+        guard let uid else { return }
+        do {
+            try await mealsRef(uid: uid)
+                .document(meal.id.uuidString)
+                .delete()
+        } catch {
+            print("DEBUG: Failed to delete meal with error \(error.localizedDescription)")
+        }
+    }
+
     func addMeal(_ meal: Meal) {
         meals.append(meal)
+        Task { await saveMealToFirestore(meal) }
     }
 
     func deleteMeal(_ meal: Meal) {
         meals.removeAll { $0.id == meal.id }
+        Task { await deleteMealFromFirestore(meal) }
     }
 
     func updateMeal(_ meal: Meal, newName: String, newFoods: [FoodWithServings]) {
         if let index = meals.firstIndex(where: { $0.id == meal.id }) {
-            meals[index] = Meal(
-                name: newName,
-                foodsWithServings: newFoods
-            )
+            let updated = Meal(id: meal.id, name: newName, foodsWithServings: newFoods)
+            meals[index] = updated
+            Task { await saveMealToFirestore(updated) }
         }
     }
 
     func addCustomFood(_ customFood: CustomFood) {
         customFoods.append(customFood)
+        Task { await saveCustomFoodToFirestore(customFood) }
     }
 
     func updateCustomFood(_ customFood: CustomFood) {
         if let index = customFoods.firstIndex(where: { $0.id == customFood.id }) {
             customFoods[index] = customFood
         }
+        Task { await saveCustomFoodToFirestore(customFood) }
     }
 
     func deleteCustomFood(_ customFood: CustomFood) {
         customFoods.removeAll { $0.id == customFood.id }
+        Task { await deleteCustomFoodFromFirestore(customFood) }
     }
 }
 
