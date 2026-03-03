@@ -109,12 +109,16 @@ class NutritionData: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
     private var authListenerHandle: AuthStateDidChangeListenerHandle?
 
+    private var suppressAutosave: Bool = false
+
     init() {
         Publishers.CombineLatest4($calories, $carbohydrates, $fat, $protein)
             .dropFirst()
             .debounce(for: .milliseconds(400), scheduler: RunLoop.main)
             .sink { [weak self] _, _, _, _ in
                 guard let self else { return }
+                guard self.suppressAutosave == false else { return }
+
                 Task {
                     await self.saveDailyTotalsForToday()
                 }
@@ -128,6 +132,8 @@ class NutritionData: ObservableObject {
             Task {
                 if user == nil {
                     await MainActor.run {
+                        self.suppressAutosave = true
+
                         self.calories = 0.0
                         self.carbohydrates = 0.0
                         self.fat = 0.0
@@ -143,6 +149,8 @@ class NutritionData: ObservableObject {
                         self.hasCustomGoalTargets = false
 
                         self.shouldPromptForNewGoal = false
+
+                        self.suppressAutosave = false
                     }
                 } else {
                     await self.loadDailyTotalsForCurrentUser()
@@ -356,11 +364,33 @@ class NutritionData: ObservableObject {
         }
     }
 
-    func reset(saveToFirestore: Bool = true) {
+    // help debug, will remove later
+    func resetTodayTotals(saveToFirestore: Bool = true) {
+        suppressAutosave = true
+
         calories = 0.0
         carbohydrates = 0.0
         fat = 0.0
         protein = 0.0
+
+        suppressAutosave = false
+
+        if saveToFirestore {
+            Task {
+                await saveDailyTotalsForToday()
+            }
+        }
+    }
+
+    func reset(saveToFirestore: Bool = true) {
+        suppressAutosave = true
+
+        calories = 0.0
+        carbohydrates = 0.0
+        fat = 0.0
+        protein = 0.0
+
+        suppressAutosave = false
 
         if saveToFirestore {
             Task {
@@ -432,10 +462,14 @@ class NutritionData: ObservableObject {
     func loadDailyTotalsForCurrentUser() async {
         guard let uid = Auth.auth().currentUser?.uid else {
             await MainActor.run {
+                self.suppressAutosave = true
+
                 self.calories = 0.0
                 self.carbohydrates = 0.0
                 self.fat = 0.0
                 self.protein = 0.0
+
+                self.suppressAutosave = false
             }
             return
         }
@@ -451,10 +485,14 @@ class NutritionData: ObservableObject {
             // IMPORTANT: if there's no doc (brand new user), force totals to 0
             guard let data = doc.data() else {
                 await MainActor.run {
+                    self.suppressAutosave = true
+
                     self.calories = 0.0
                     self.carbohydrates = 0.0
                     self.fat = 0.0
                     self.protein = 0.0
+
+                    self.suppressAutosave = false
                 }
                 return
             }
@@ -465,10 +503,14 @@ class NutritionData: ObservableObject {
             let protein = data["protein"] as? Double ?? 0.0
 
             await MainActor.run {
+                self.suppressAutosave = true
+
                 self.calories = cals
                 self.carbohydrates = carbs
                 self.fat = fat
                 self.protein = protein
+
+                self.suppressAutosave = false
             }
         } catch {
             print("DEBUG: Failed to load daily totals with error \(error.localizedDescription)")

@@ -15,92 +15,87 @@ struct GoalOverviewCard: View {
         VStack(alignment: .leading, spacing: 12) {
             header
 
-            keyValueRow(
-                title: "Goal",
-                value: onboardingData?.goal.rawValue ?? "Not set"
-            )
+            VStack(alignment: .leading, spacing: 4) {
+                Text(onboardingData?.goal.rawValue ?? "Not set")
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
 
-            if let onboardingData, hasAnyWeight {
-                let unit = (onboardingData.weightUnit ?? .lb).displayName
-
-                if let current = onboardingData.currentWeight {
-                    keyValueRow(
-                        title: "Current weight",
-                        value: "\(format1(current)) \(unit)"
-                    )
-                }
-
-                if let goal = onboardingData.goalWeight {
-                    keyValueRow(
-                        title: "Goal weight",
-                        value: "\(format1(goal)) \(unit)"
-                    )
+                if let weightLine = weightSummaryLine {
+                    Text(weightLine)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
                 }
             }
 
-            Divider()
-
-            targetsSection
+            targetsLine
+                .font(.caption)
         }
         .padding()
-        .background(.thinMaterial)
+        .background(.ultraThinMaterial)
+        .overlay(
+            RoundedRectangle(cornerRadius: 16)
+                .stroke(Color(.separator).opacity(0.25), lineWidth: 1)
+        )
         .clipShape(RoundedRectangle(cornerRadius: 16))
     }
 
     private var header: some View {
-        HStack {
+        HStack(spacing: 10) {
             Text("Goal Overview")
                 .font(.headline)
 
             Spacer()
 
             Image(systemName: "chevron.right")
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.tertiary)
         }
     }
 
-    private var hasAnyWeight: Bool {
-        guard let onboardingData else { return false }
-        return onboardingData.currentWeight != nil || onboardingData.goalWeight != nil
+    private var weightSummaryLine: String? {
+        guard let onboardingData else { return nil }
+        let unit = (onboardingData.weightUnit ?? .lb).displayName
+        let current = onboardingData.currentWeight
+        let goal = onboardingData.goalWeight
+
+        if current == nil && goal == nil { return nil }
+
+        if let current, let goal {
+            return "\(format1(current)) → \(format1(goal)) \(unit)"
+        } else if let current {
+            return "\(format1(current)) \(unit)"
+        } else if let goal {
+            return "Goal: \(format1(goal)) \(unit)"
+        }
+        return nil
     }
 
-    private var targetsSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Targets")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+    private var targetsLine: some View {
+        let cal = format0(nutritionData.calorieGoal)
+        let p = format0(nutritionData.proteinGoal)
+        let c = format0(nutritionData.carbGoal)
+        let f = format0(nutritionData.fatGoal)
 
-            HStack(spacing: 8) {
-                Image(systemName: "flame.fill")
-                    .foregroundStyle(.orange)
-
-                Text("\(format0(nutritionData.calorieGoal))")
-                    .font(.title3)
-                    .fontWeight(.semibold)
-
-                Text("kcal")
-                    .foregroundStyle(.secondary)
-
-                Spacer()
-            }
-
-            HStack(spacing: 10) {
-                MacroChip(title: "Protein", value: "\(format0(nutritionData.proteinGoal))g", tint: .green)
-                MacroChip(title: "Carbs", value: "\(format0(nutritionData.carbGoal))g", tint: .blue)
-                MacroChip(title: "Fat", value: "\(format0(nutritionData.fatGoal))g", tint: .yellow)
-            }
+        return HStack(spacing: 8) {
+            coloredPill(text: "🔥 \(cal) kcal", tint: .orange)
+            coloredPill(text: "P \(p)g", tint: .green)
+            coloredPill(text: "C \(c)g", tint: .blue)
+            coloredPill(text: "F \(f)g", tint: .yellow)
         }
     }
 
-    private func keyValueRow(title: String, value: String) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(title)
-                .foregroundStyle(.secondary)
-            Spacer()
-            Text(value)
-                .fontWeight(.semibold)
-                .multilineTextAlignment(.trailing)
-        }
+    private func coloredPill(text: String, tint: Color) -> some View {
+        Text(text)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(tint.opacity(0.14))
+            .clipShape(Capsule())
+            .overlay(
+                Capsule()
+                    .stroke(tint.opacity(0.18), lineWidth: 1)
+            )
     }
 
     private func format0(_ v: Double) -> String {
@@ -108,36 +103,7 @@ struct GoalOverviewCard: View {
     }
 
     private func format1(_ v: Double) -> String {
-        if v == floor(v) {
-            return String(format: "%.0f", v)
-        }
+        if v == floor(v) { return String(format: "%.0f", v) }
         return String(format: "%.1f", v)
-    }
-}
-
-private struct MacroChip: View {
-    let title: String
-    let value: String
-    let tint: Color
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(value)
-                .font(.subheadline)
-                .fontWeight(.semibold)
-
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .padding(.vertical, 8)
-        .padding(.horizontal, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(tint.opacity(0.14))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(tint.opacity(0.18), lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 }

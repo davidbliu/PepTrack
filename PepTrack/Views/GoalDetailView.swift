@@ -10,14 +10,16 @@ import FirebaseAuth
 import FirebaseFirestore
 
 struct GoalDetailView: View {
+    var startOnUpdateWeight: Bool = false
+
     @EnvironmentObject var nutritionData: NutritionData
     @Environment(\.dismiss) private var dismiss
 
     @AppStorage("onboardingData") private var onboardingDataJSON: String = ""
 
     @State private var showChangeGoals: Bool = false
-
     @State private var showUpdateWeightSheet: Bool = false
+
     @State private var editWeightUnit: WeightUnit = .lb
     @State private var editCurrentWeightText: String = ""
     @State private var editGoalWeightText: String = ""
@@ -39,42 +41,18 @@ struct GoalDetailView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    headerCard
-                    todayProgressCard
-                    targetsCard
-
-                    if showsWeightGoals {
-                        weightGoalsCard
-                    }
+            Group {
+                if startOnUpdateWeight {
+                    updateWeightRoot
+                } else {
+                    goalDetailRoot
                 }
-                .padding(.horizontal)
-                .padding(.top, 8)
-                .padding(.bottom, 24)
-            }
-            .background(Color(.systemGroupedBackground))
-            .navigationTitle("Your goal")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Change") {
-                        showChangeGoals = true
-                    }
-                }
-            }
-            .sheet(isPresented: $showChangeGoals) {
-                ChangeGoalsView()
-                    .environmentObject(nutritionData)
-            }
-            .sheet(isPresented: $showUpdateWeightSheet) {
-                updateWeightSheet
             }
             .onAppear {
                 if let data = onboardingData {
                     editWeightUnit = data.weightUnit ?? .lb
-                    if let cw = data.currentWeight { editCurrentWeightText = format1(cw) } else { editCurrentWeightText = "" }
-                    if let gw = data.goalWeight { editGoalWeightText = format1(gw) } else { editGoalWeightText = "" }
+                    editCurrentWeightText = data.currentWeight.map(format1) ?? ""
+                    editGoalWeightText = data.goalWeight.map(format1) ?? ""
                 }
             }
         }
@@ -88,106 +66,80 @@ struct GoalDetailView: View {
 }
 
 private extension GoalDetailView {
-    var headerCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(onboardingData?.goal.rawValue ?? "Goal not set")
-                .font(.title2)
-                .fontWeight(.bold)
 
-            Text(goalSubtitleText)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+    var goalDetailRoot: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                goalHeroCard
 
-            Divider()
+                weightCard
 
-            HStack(alignment: .firstTextBaseline) {
-                Label("Calories today", systemImage: "flame")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-
-                Spacer()
-
-                Text("\(format0(nutritionData.calories)) / \(format0(nutritionData.calorieGoal)) kcal")
-                    .font(.subheadline)
-                    .fontWeight(.semibold)
+                targetsCard
+            }
+            .padding(.horizontal)
+            .padding(.top, 8)
+            .padding(.bottom, 28)
+        }
+        .background(Color(.systemGroupedBackground))
+        .navigationTitle("Your goal")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Change") { showChangeGoals = true }
             }
         }
-        .padding()
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-    }
-
-    var todayProgressCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Today")
-                .font(.headline)
-
-            progressRow(
-                title: "Calories",
-                systemImage: "flame.fill",
-                value: nutritionData.calories,
-                goal: nutritionData.calorieGoal,
-                unit: "kcal"
-            )
-
-            Divider()
-
-            progressRow(
-                title: "Protein",
-                systemImage: "p.circle.fill",
-                value: nutritionData.protein,
-                goal: nutritionData.proteinGoal,
-                unit: "g"
-            )
-
-            progressRow(
-                title: "Carbs",
-                systemImage: "c.circle.fill",
-                value: nutritionData.carbohydrates,
-                goal: nutritionData.carbGoal,
-                unit: "g"
-            )
-
-            progressRow(
-                title: "Fat",
-                systemImage: "f.circle.fill",
-                value: nutritionData.fat,
-                goal: nutritionData.fatGoal,
-                unit: "g"
-            )
+        .sheet(isPresented: $showChangeGoals) {
+            ChangeGoalsView()
+                .environmentObject(nutritionData)
         }
-        .padding()
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-    }
-
-    var targetsCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Targets")
-                .font(.headline)
-
-            targetRow(title: "Calories", value: format0(nutritionData.calorieGoal), unit: "kcal/day")
-            targetRow(title: "Protein", value: format0(nutritionData.proteinGoal), unit: "g/day")
-            targetRow(title: "Carbs", value: format0(nutritionData.carbGoal), unit: "g/day")
-            targetRow(title: "Fat", value: format0(nutritionData.fatGoal), unit: "g/day")
+        .sheet(isPresented: $showUpdateWeightSheet) {
+            NavigationStack {
+                updateWeightForm
+            }
         }
-        .padding()
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 16))
     }
 
-    var weightGoalsCard: some View {
+    var updateWeightRoot: some View {
+        updateWeightForm
+            .navigationTitle("Update weight")
+            .navigationBarTitleDisplayMode(.inline)
+    }
+
+    var goalHeroCard: some View {
+        let goalTitle = onboardingData?.goal.rawValue ?? "Goal not set"
+        let subtitle = goalSubtitleText
+
+        return VStack(alignment: .center, spacing: 10) {
+            Image(systemName: "figure.strengthtraining.traditional")
+                .font(.title2)
+                .symbolRenderingMode(.hierarchical)
+                .foregroundColor(.accentColor)
+
+            Text(goalTitle)
+                .font(.system(size: 28, weight: .bold, design: .rounded))
+                .multilineTextAlignment(.center)
+
+            Text(subtitle)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 22)
+        .padding(.horizontal, 18)
+        .cardStyle()
+    }
+
+    var weightCard: some View {
         let current = onboardingData?.currentWeight
         let goal = onboardingData?.goalWeight
         let unit = (onboardingData?.weightUnit ?? .lb).displayName
 
-        return VStack(alignment: .leading, spacing: 12) {
+        return VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("Weight goals")
+                Text("Weight")
                     .font(.headline)
-
                 Spacer()
-
                 Button("Update") {
                     if let data = onboardingData {
                         editWeightUnit = data.weightUnit ?? .lb
@@ -199,73 +151,291 @@ private extension GoalDetailView {
                 }
             }
 
-            if let current {
-                targetRow(title: "Current", value: format1(current), unit: unit)
-            }
-            if let goal {
-                targetRow(title: "Goal", value: format1(goal), unit: unit)
-            }
+            keyValueRow(title: "Current", value: current.map { "\(format1($0)) \(unit)" } ?? "—")
+            keyValueRow(title: "Goal", value: goal.map { "\(format1($0)) \(unit)" } ?? "—")
 
             if let current, let goal {
-                Divider()
-                HStack {
-                    Text("Change")
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Text("\(format1(current)) → \(format1(goal)) \(unit)")
-                        .fontWeight(.semibold)
+                Divider().opacity(0.35)
+
+                let remaining = abs(goal - current)
+                let directionWord = weightDirectionWord(for: onboardingData?.goal)
+                let atGoal = remaining <= 0.01
+                let weightTint: Color = atGoal ? .green : .accentColor
+
+                GeometryReader { geo in
+                    let fraction = atGoal ? 1.0 : weightProgressFraction(remaining: remaining)
+                    ZStack(alignment: .leading) {
+                        Capsule()
+                            .fill(Color(.systemBackground).opacity(0.35))
+                            .frame(height: 8)
+
+                        Capsule()
+                            .fill(weightTint.opacity(0.9))
+                            .frame(width: geo.size.width * CGFloat(fraction), height: 8)
+                            .animation(.easeInOut(duration: 0.25), value: fraction)
+                    }
                 }
+                .frame(height: 8)
+
+                HStack {
+                    Text(atGoal ? "Goal reached 🎉" : "\(format1(remaining)) \(unit) \(directionWord)")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(weightTint)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(weightTint.opacity(0.16))
+                        .clipShape(Capsule())
+
+                    Spacer()
+
+                    if atGoal {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(.green)
+                    }
+                }
+            } else {
+                Text("Add your current and goal weight to track progress.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
         .padding()
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .cardStyle()
+    }
+
+    var targetsCard: some View {
+        let statusText = metTodayText
+        let statusTint = metTodayTint
+
+        return VStack(alignment: .leading, spacing: 16) {
+            Text("Targets")
+                .font(.headline)
+
+            LazyVGrid(
+                columns: [
+                    GridItem(.flexible(), spacing: 12),
+                    GridItem(.flexible(), spacing: 12)
+                ],
+                spacing: 12
+            ) {
+                targetPill(
+                    title: "\(format0(nutritionData.calorieGoal)) kcal",
+                    systemImage: "flame.fill",
+                    tint: .orange,
+                    met: caloriesMet
+                )
+
+                targetPill(
+                    title: "\(format0(nutritionData.proteinGoal)) g",
+                    systemImage: "p.circle.fill",
+                    tint: .green,
+                    met: proteinMet
+                )
+
+                targetPill(
+                    title: "\(format0(nutritionData.carbGoal)) g",
+                    systemImage: "c.circle.fill",
+                    tint: .blue,
+                    met: carbsMet
+                )
+
+                targetPill(
+                    title: "\(format0(nutritionData.fatGoal)) g",
+                    systemImage: "f.circle.fill",
+                    tint: Color.yellow.opacity(0.9),
+                    met: fatMet
+                )
+            }
+
+            HStack {
+                Text(statusText)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(statusTint)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(statusTint.opacity(0.12))
+                    .clipShape(Capsule())
+
+                Spacer()
+
+                if metToday.met == metToday.total, metToday.total > 0 {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                }
+            }
+
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(Color(.systemBackground).opacity(0.35))
+                        .frame(height: 8)
+
+                    Capsule()
+                        .fill(statusTint.opacity(0.9))
+                        .frame(width: geo.size.width * CGFloat(metTodayProgress), height: 8)
+                        .animation(.easeInOut(duration: 0.25), value: metTodayProgress)
+                }
+            }
+            .frame(height: 8)
+        }
+        .padding()
+        .cardStyle()
+    }
+
+    func keyValueRow(title: String, value: String) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title)
+                .foregroundStyle(.secondary)
+            Spacer()
+            Text(value)
+                .fontWeight(.semibold)
+        }
+        .font(.subheadline)
+    }
+
+    func targetPill(title: String, systemImage: String, tint: Color, met: Bool) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: systemImage)
+                .font(.title3)
+                .foregroundStyle(tint)
+
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.primary)
+
+            Spacer(minLength: 0)
+
+            if met {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 14)
+        .background(tint.opacity(0.14))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14)
+                .stroke(tint.opacity(0.18), lineWidth: 1)
+        )
     }
 }
 
 private extension GoalDetailView {
-    var updateWeightSheet: some View {
-        NavigationStack {
-            Form {
-                Section("Units") {
-                    Picker("Units", selection: $editWeightUnit) {
-                        Text("lbs").tag(WeightUnit.lb)
-                        Text("kg").tag(WeightUnit.kg)
-                    }
-                    .pickerStyle(.segmented)
+
+    var caloriesMet: Bool { nutritionData.calories >= max(nutritionData.calorieGoal, 1) }
+    var proteinMet: Bool { nutritionData.protein >= max(nutritionData.proteinGoal, 1) }
+    var carbsMet: Bool { nutritionData.carbohydrates >= max(nutritionData.carbGoal, 1) }
+    var fatMet: Bool { nutritionData.fat >= max(nutritionData.fatGoal, 1) }
+
+    var metToday: (met: Int, total: Int) {
+        let total = 4
+        var met = 0
+        if caloriesMet { met += 1 }
+        if proteinMet { met += 1 }
+        if carbsMet { met += 1 }
+        if fatMet { met += 1 }
+        return (met, total)
+    }
+
+    var metTodayText: String {
+        let m = metToday.met
+        let t = metToday.total
+        if t > 0, m == t { return "All targets met today 🎉" }
+        return "\(m)/\(t) targets met today"
+    }
+
+    var metTodayProgress: Double {
+        let t = max(metToday.total, 1)
+        return Double(metToday.met) / Double(t)
+    }
+
+    var metTodayTint: Color {
+        let m = metToday.met
+        let t = metToday.total
+        if t > 0, m == t { return .green }
+        if m == 0 { return Color(.secondaryLabel) }
+        return .accentColor
+    }
+
+    func weightProgressFraction(remaining: Double) -> Double {
+        if remaining <= 0.01 { return 1.0 }
+        let baseline = 10.0
+        let fraction = baseline / (remaining + baseline)
+        return min(max(fraction, 0.08), 1.0)
+    }
+
+    func weightDirectionWord(for goal: PrimaryGoal?) -> String {
+        guard let goal else { return "to go" }
+        switch goal {
+        case .loseWeight: return "to go"
+        case .gainWeight: return "to go"
+        case .maintainWeight: return "from target"
+        }
+    }
+
+    var goalSubtitleText: String {
+        guard let goal = onboardingData?.goal else { return "Set your goal in Settings." }
+        switch goal {
+        case .loseWeight: return "Trust the process."
+        case .gainWeight: return "Fuel your body."
+        case .maintainWeight: return "Consistency is key."
+        }
+    }
+
+    func format0(_ v: Double) -> String { String(format: "%.0f", v) }
+
+    func format1(_ v: Double) -> String {
+        if v == floor(v) { return String(format: "%.0f", v) }
+        return String(format: "%.1f", v)
+    }
+}
+
+private extension GoalDetailView {
+
+    var updateWeightForm: some View {
+        Form {
+            Section("Units") {
+                Picker("Units", selection: $editWeightUnit) {
+                    Text("lbs").tag(WeightUnit.lb)
+                    Text("kg").tag(WeightUnit.kg)
+                }
+                .pickerStyle(.segmented)
+            }
+
+            Section("Weights") {
+                LabeledContent("Current weight") {
+                    TextField(editWeightUnit.displayName, text: $editCurrentWeightText)
+                        .keyboardType(.decimalPad)
+                        .multilineTextAlignment(.trailing)
                 }
 
-                Section("Weights") {
+                LabeledContent("Goal weight") {
+                    TextField(editWeightUnit.displayName, text: $editGoalWeightText)
+                        .keyboardType(.decimalPad)
+                        .multilineTextAlignment(.trailing)
+                }
 
-                    LabeledContent("Current weight") {
-                        TextField(editWeightUnit.displayName, text: $editCurrentWeightText)
-                            .keyboardType(.decimalPad)
-                            .multilineTextAlignment(.trailing)
-                    }
-
-                    LabeledContent("Goal weight") {
-                        TextField(editWeightUnit.displayName, text: $editGoalWeightText)
-                            .keyboardType(.decimalPad)
-                            .multilineTextAlignment(.trailing)
-                    }
-
-                    if let updateError {
-                        Text(updateError)
-                            .foregroundStyle(.red)
+                if let updateError {
+                    Text(updateError)
+                        .foregroundStyle(.red)
+                }
+            }
+        }
+        .navigationTitle("Update weight")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button("Cancel") {
+                    if startOnUpdateWeight {
+                        dismiss()
+                    } else {
+                        showUpdateWeightSheet = false
                     }
                 }
             }
-            .navigationTitle("Update weight")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Cancel") { showUpdateWeightSheet = false }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Save") {
-                        saveWeightEdits()
-                    }
-                }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Save") { saveWeightEdits() }
             }
         }
     }
@@ -328,7 +498,12 @@ private extension GoalDetailView {
 
             await MainActor.run {
                 nutritionData.evaluateGoalAchievementPromptFromOnboardingCache()
-                showUpdateWeightSheet = false
+
+                if startOnUpdateWeight {
+                    dismiss()
+                } else {
+                    showUpdateWeightSheet = false
+                }
             }
         }
     }
@@ -340,77 +515,24 @@ private extension GoalDetailView {
     }
 }
 
-private extension GoalDetailView {
-    func targetRow(title: String, value: String, unit: String) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(title)
-            Spacer()
-            Text(value)
-                .fontWeight(.semibold)
-            Text(unit)
-                .foregroundStyle(.secondary)
-        }
-        .font(.subheadline)
-    }
-
-    func progressRow(
-        title: String,
-        systemImage: String,
-        value: Double,
-        goal: Double,
-        unit: String
-    ) -> some View {
-        let safeGoal = max(goal, 1)
-        let progress = min(max(value / safeGoal, 0), 1)
-
-        return VStack(spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
-                Label(title, systemImage: systemImage)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-
-                Spacer()
-
-                Text("\(format0(value)) / \(format0(goal)) \(unit)")
-                    .font(.subheadline)
-                    .fontWeight(.semibold)
-            }
-
-            ProgressView(value: progress)
-        }
-    }
-}
-
-private extension GoalDetailView {
-    var showsWeightGoals: Bool {
-        let current = onboardingData?.currentWeight
-        let goal = onboardingData?.goalWeight
-        return current != nil || goal != nil
-    }
-
-    var goalSubtitleText: String {
-        guard let goal = onboardingData?.goal else {
-            return "Set your goal in Settings."
-        }
-
-        switch goal {
-        case .loseWeight:
-            return "You're doing amazing!"
-        case .gainWeight:
-            return "You're doing great!"
-        case .maintainWeight:
-            return "Keep up the good work!"
-        }
-    }
-
-    func format0(_ v: Double) -> String {
-        String(format: "%.0f", v)
-    }
-
-    func format1(_ v: Double) -> String {
-        if v == floor(v) {
-            return String(format: "%.0f", v)
-        }
-        return String(format: "%.1f", v)
+private extension View {
+    func cardStyle() -> some View {
+        self
+            .background(
+                LinearGradient(
+                    colors: [
+                        Color(.secondarySystemGroupedBackground),
+                        Color(.tertiarySystemGroupedBackground)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 16)
+                    .stroke(Color(.separator).opacity(0.18), lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .shadow(color: .black.opacity(0.03), radius: 8, y: 4)
     }
 }

@@ -19,12 +19,33 @@ struct DashboardView: View {
         case enterMeal
         case settings
         case changeGoals
-
+        case updateWeight
         var id: Int { hashValue }
     }
 
     @State private var activeSheet: ActiveSheet? = nil
-    
+
+    @State private var showBigCelebration: Bool = false
+    @State private var pendingBigCelebration: Bool = false
+
+    private enum Popup: Equatable {
+        case none
+        case weightGoal
+        case macroSingle(title: String, message: String, button: String)
+        case macroAllDone
+    }
+
+    @State private var activePopup: Popup = .none
+    @State private var showPopup: Bool = false
+    @State private var queuedPopup: Popup? = nil
+
+    @State private var lastCalories: Double = 0
+    @State private var lastProtein: Double = 0
+    @State private var lastCarbs: Double = 0
+    @State private var lastFat: Double = 0
+
+    @State private var pulsingMetricIds: Set<String> = []
+
     // Required for Patrycks Search functionality
     @State private var selectedFood: Food?
     @State private var selectedFoods: [FoodWithServings] = []
@@ -44,37 +65,109 @@ struct DashboardView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    headerSection
-                    statusHeader
-                    todayCard
-                    goalsSection
-                    actionButtons  // Patryck's buttons
-                }
-                .padding(.horizontal)
-                .padding(.top, 8)
-                .padding(.bottom, 24)
-            }
-            .background(Color(.systemGroupedBackground))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        activeSheet = .settings
-                    } label: {
-                        Image(systemName: "gearshape")
-                            .font(.headline)
+            ZStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        headerSection
+                        todayCard
+                        goalsSection
+                            .padding(.top, 6)
+                        actionButtons  // Patryck's buttons
+                            .padding(.top, 6)
                     }
+                    .padding(.horizontal)
+                    .padding(.top, 8)
+                    .padding(.bottom, 28)
+                }
+                .background(Color(.systemGroupedBackground))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            activeSheet = .settings
+                        } label: {
+                            Image(systemName: "gearshape")
+                                .font(.headline)
+                                .symbolRenderingMode(.hierarchical)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+
+                if showBigCelebration {
+                    GoalConfettiView()
+                        .transition(.opacity)
+                        .zIndex(10)
                 }
             }
         }
         .task {
             await nutritionData.loadDailyTotalsForCurrentUser()
             await nutritionData.loadHistoryForCurrentUser()
+
             await MainActor.run {
                 nutritionData.evaluateGoalAchievementPromptFromOnboardingCache()
             }
+
+            lastCalories = nutritionData.calories
+            lastProtein = nutritionData.protein
+            lastCarbs = nutritionData.carbohydrates
+            lastFat = nutritionData.fat
+
+            resetCelebrationsIfNeeded()
+
+            DispatchQueue.main.async {
+                if nutritionData.shouldPromptForNewGoal {
+                    presentPopup(.weightGoal)
+                }
+                checkForMissedMacroCelebrations()
+            }
+        }
+        .onAppear {
+            resetCelebrationsIfNeeded()
+
+            DispatchQueue.main.async {
+                if nutritionData.shouldPromptForNewGoal {
+                    presentPopup(.weightGoal)
+                }
+                checkForMissedMacroCelebrations()
+            }
+        }
+
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+            resetCelebrationsIfNeeded()
+            DispatchQueue.main.async {
+                checkForMissedMacroCelebrations()
+            }
+        }
+
+        .onChange(of: nutritionData.shouldPromptForNewGoal) { _, newValue in
+            if newValue {
+                DispatchQueue.main.async {
+                    presentPopup(.weightGoal)
+                }
+            }
+        }
+
+        .onChange(of: nutritionData.calories) { _, newValue in
+            resetCelebrationsIfNeeded()
+            handleMetricCrossing(metric: .calories, oldValue: lastCalories, newValue: newValue)
+            lastCalories = newValue
+        }
+        .onChange(of: nutritionData.protein) { _, newValue in
+            resetCelebrationsIfNeeded()
+            handleMetricCrossing(metric: .protein, oldValue: lastProtein, newValue: newValue)
+            lastProtein = newValue
+        }
+        .onChange(of: nutritionData.carbohydrates) { _, newValue in
+            resetCelebrationsIfNeeded()
+            handleMetricCrossing(metric: .carbs, oldValue: lastCarbs, newValue: newValue)
+            lastCarbs = newValue
+        }
+        .onChange(of: nutritionData.fat) { _, newValue in
+            resetCelebrationsIfNeeded()
+            handleMetricCrossing(metric: .fat, oldValue: lastFat, newValue: newValue)
+            lastFat = newValue
         }
         .sheet(item: $activeSheet) { sheet in
             switch sheet {
@@ -88,6 +181,10 @@ struct DashboardView: View {
 
             case .changeGoals:
                 ChangeGoalsView()
+                    .environmentObject(nutritionData)
+
+            case .updateWeight:
+                GoalDetailView(startOnUpdateWeight: true)
                     .environmentObject(nutritionData)
             }
         }
@@ -103,22 +200,103 @@ struct DashboardView: View {
         .sheet(isPresented: $showingProgress) {
             ProgressLineGraphs(nutritionData: nutritionData)
         }
-        .alert("You reached your goal! 🎉", isPresented: $nutritionData.shouldPromptForNewGoal) {
-            
-            Button("Change goals") {
-                nutritionData.acknowledgeGoalAchievementPrompt()
-                activeSheet = .changeGoals
-            }
-            Button("Update weights") {
-                nutritionData.acknowledgeGoalAchievementPrompt()
-                activeSheet = .changeGoals
-            }
 
-            Button("Not now", role: .cancel) {
-                nutritionData.acknowledgeGoalAchievementPrompt()
+        .alert(popupTitle(), isPresented: $showPopup) {
+            switch activePopup {
+            case .weightGoal:
+                Button("Change goals") {
+                    nutritionData.acknowledgeGoalAchievementPrompt()
+                    activeSheet = .changeGoals
+                    dismissPopupAndShowNext()
+                }
+
+                Button("Update weights") {
+                    nutritionData.acknowledgeGoalAchievementPrompt()
+                    activeSheet = .updateWeight
+                    dismissPopupAndShowNext()
+                }
+
+                Button("Not now", role: .cancel) {
+                    nutritionData.acknowledgeGoalAchievementPrompt()
+                    dismissPopupAndShowNext()
+                }
+
+            case .macroSingle(_, _, let button):
+                Button(button) {
+                    dismissPopupAndShowNext()
+                }
+
+            case .macroAllDone:
+                Button("Awesome!") {
+                    if pendingBigCelebration {
+                        pendingBigCelebration = false
+                        DispatchQueue.main.async {
+                            startBigCelebrationAnimation()
+                        }
+                    }
+                    dismissPopupAndShowNext()
+                }
+
+            case .none:
+                Button("OK") {
+                    dismissPopupAndShowNext()
+                }
             }
         } message: {
-            Text("Do you want to change your goal or update your goal weight?")
+            Text(popupMessage())
+        }
+    }
+}
+
+private extension DashboardView {
+
+    private func presentPopup(_ popup: Popup) {
+        guard popup != .none else { return }
+
+        if showPopup {
+            queuedPopup = popup
+            return
+        }
+
+        activePopup = popup
+        showPopup = true
+    }
+
+    func dismissPopupAndShowNext() {
+        showPopup = false
+        activePopup = .none
+
+        if let next = queuedPopup {
+            queuedPopup = nil
+            DispatchQueue.main.async {
+                presentPopup(next)
+            }
+        }
+    }
+
+    func popupTitle() -> String {
+        switch activePopup {
+        case .weightGoal:
+            return "You reached your goal! 🎉"
+        case .macroSingle(let title, _, _):
+            return title
+        case .macroAllDone:
+            return "All targets completed! 🎉"
+        case .none:
+            return ""
+        }
+    }
+
+    func popupMessage() -> String {
+        switch activePopup {
+        case .weightGoal:
+            return "Do you want to change your goal or update your goal weight?"
+        case .macroSingle(_, let message, _):
+            return message
+        case .macroAllDone:
+            return "You crushed your goals today."
+        case .none:
+            return ""
         }
     }
 }
@@ -144,149 +322,310 @@ private extension DashboardView {
 }
 
 private extension DashboardView {
+
+    var todayKey: String {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: Date())
+    }
+
+    var celebrationResetKey: String {
+        "macroCelebrations.lastReset.\(uid ?? "unknown")"
+    }
+
+    func celebratedSetKey(for date: String) -> String {
+        "macroCelebrations.celebrated.\(uid ?? "unknown").\(date)"
+    }
+
+    func allTargetsCelebratedKey(for date: String) -> String {
+        "macroCelebrations.allTargets.\(uid ?? "unknown").\(date)"
+    }
+
+    func resetCelebrationsIfNeeded() {
+        let defaults = UserDefaults.standard
+        let lastReset = defaults.string(forKey: celebrationResetKey) ?? ""
+        if lastReset != todayKey {
+            defaults.set(todayKey, forKey: celebrationResetKey)
+            defaults.set([], forKey: celebratedSetKey(for: todayKey))
+            defaults.set(false, forKey: allTargetsCelebratedKey(for: todayKey))
+            pendingBigCelebration = false
+            pulsingMetricIds.removeAll()
+        }
+    }
+
+    func loadCelebratedSet() -> Set<String> {
+        let defaults = UserDefaults.standard
+        let arr = defaults.stringArray(forKey: celebratedSetKey(for: todayKey)) ?? []
+        return Set(arr)
+    }
+
+    func saveCelebratedSet(_ set: Set<String>) {
+        UserDefaults.standard.set(Array(set), forKey: celebratedSetKey(for: todayKey))
+    }
+
+    func hasCelebratedAllTargetsToday() -> Bool {
+        UserDefaults.standard.bool(forKey: allTargetsCelebratedKey(for: todayKey))
+    }
+
+    func setCelebratedAllTargetsToday(_ value: Bool) {
+        UserDefaults.standard.set(value, forKey: allTargetsCelebratedKey(for: todayKey))
+    }
+
+    func metricId(_ metric: MetricPreference) -> String {
+        switch metric {
+        case .calories: return "calories"
+        case .protein: return "protein"
+        case .carbs: return "carbs"
+        case .fat: return "fat"
+        }
+    }
+
+    func goalFor(_ metric: MetricPreference) -> Double {
+        switch metric {
+        case .calories: return nutritionData.calorieGoal
+        case .protein: return nutritionData.proteinGoal
+        case .carbs: return nutritionData.carbGoal
+        case .fat: return nutritionData.fatGoal
+        }
+    }
+
+    func valueFor(_ metric: MetricPreference) -> Double {
+        switch metric {
+        case .calories: return nutritionData.calories
+        case .protein: return nutritionData.protein
+        case .carbs: return nutritionData.carbohydrates
+        case .fat: return nutritionData.fat
+        }
+    }
+
+    func isMet(_ metric: MetricPreference) -> Bool {
+        let g = max(goalFor(metric), 1)
+        return valueFor(metric) >= g
+    }
+
+    func shownTargets() -> [MetricPreference] {
+        MetricPreference.allCases.filter { shows($0) }
+    }
+
+    func completedCountForShownTargets() -> Int {
+        shownTargets().filter { isMet($0) }.count
+    }
+
+    func subtitleForProgress(completed: Int, total: Int) -> String {
+        guard total > 1 else { return "Keep it up." }
+
+        if completed == 1 {
+            return "Keep going to hit all of your targets today."
+        }
+        if completed == total - 1 {
+            return "You’re so close! Only one more target to go."
+        }
+        return "Keep the momentum going."
+    }
+
+    func presentSingleMetricPopup(metric: MetricPreference) {
+        let total = shownTargets().count
+
+        if total <= 1 {
+            triggerBigCelebrationIfNeeded()
+            return
+        }
+
+        pulseMetric(metric)
+        
+        let metricName: String = {
+            switch metric {
+            case .calories: return "calorie"
+            case .protein: return "protein"
+            case .carbs: return "carb"
+            case .fat: return "fat"
+            }
+        }()
+
+        let completed = completedCountForShownTargets()
+        let subtitle = subtitleForProgress(completed: completed, total: total)
+
+        presentPopup(.macroSingle(
+            title: "You completed your \(metricName) goal! 🎉",
+            message: subtitle,
+            button: "Nice!"
+        ))
+    }
+
+    func startBigCelebrationAnimation() {
+        withAnimation(.easeInOut(duration: 0.2)) {
+            showBigCelebration = true
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
+            withAnimation(.easeOut(duration: 0.35)) {
+                showBigCelebration = false
+            }
+        }
+    }
+
+    func triggerBigCelebrationIfNeeded() {
+        guard hasCelebratedAllTargetsToday() == false else { return }
+
+        let total = shownTargets().count
+        guard total > 0 else { return }
+
+        let completed = completedCountForShownTargets()
+        guard completed == total else { return }
+
+        setCelebratedAllTargetsToday(true)
+        pendingBigCelebration = true
+        presentPopup(.macroAllDone)
+    }
+
+    func checkForMissedMacroCelebrations() {
+        triggerBigCelebrationIfNeeded()
+
+        var celebrated = loadCelebratedSet()
+
+        for metric in shownTargets() {
+            let id = metricId(metric)
+            if isMet(metric), celebrated.contains(id) == false {
+                celebrated.insert(id)
+                saveCelebratedSet(celebrated)
+
+                let total = shownTargets().count
+                let completed = completedCountForShownTargets()
+                if total > 0, completed == total {
+                    triggerBigCelebrationIfNeeded()
+                } else {
+                    presentSingleMetricPopup(metric: metric)
+                }
+                break
+            }
+        }
+    }
+
+    func handleMetricCrossing(metric: MetricPreference, oldValue: Double, newValue: Double) {
+        guard shows(metric) else { return }
+
+        let goal = max(goalFor(metric), 1)
+        guard oldValue < goal, newValue >= goal else { return }
+
+        var celebrated = loadCelebratedSet()
+        let id = metricId(metric)
+        guard celebrated.contains(id) == false else {
+            triggerBigCelebrationIfNeeded()
+            return
+        }
+
+        celebrated.insert(id)
+        saveCelebratedSet(celebrated)
+
+        let total = shownTargets().count
+        let completed = completedCountForShownTargets()
+        if total > 0, completed == total {
+            triggerBigCelebrationIfNeeded()
+            return
+        }
+
+        presentSingleMetricPopup(metric: metric)
+    }
+
+    func pulseMetric(_ metric: MetricPreference) {
+        let id = metricId(metric)
+        withAnimation(.easeOut(duration: 0.18)) {
+            _ = pulsingMetricIds.remove(id)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) {
+            _ = withAnimation(.easeOut(duration: 0.18)) {
+                pulsingMetricIds.remove(id)
+            }
+        }
+    }
+
+    func isPulsing(_ metric: MetricPreference) -> Bool {
+        pulsingMetricIds.contains(metricId(metric))
+    }
+}
+
+private extension DashboardView {
     var headerSection: some View {
         let name = viewModel.currentUser?.fullname ?? "User"
-
         return VStack(alignment: .leading, spacing: 6) {
-            Text("Welcome, \(name)!")
+            Text("Welcome, \(name)")
                 .font(.largeTitle)
-                .fontWeight(.bold)
-
-            Text("Goal: \(onboardingData?.goal.rawValue ?? "—")")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .fontWeight(.semibold)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, 8)
     }
 
-    var statusHeader: some View {
-        VStack(alignment: .leading, spacing: 12) {
-
-            Text("Today’s goals")
-                .font(.headline)
-
-            VStack(spacing: 10) {
-                if shows(.calories) {
-                    statusRow(
-                        systemImage: "flame.fill",
-                        tint: .orange,
-                        label: "Calories",
-                        current: nutritionData.calories,
-                        goal: nutritionData.calorieGoal
-                    )
-                }
-
-                if shows(.protein) {
-                    statusRow(
-                        systemImage: "p.circle.fill",
-                        tint: .green,
-                        label: "Protein",
-                        current: nutritionData.protein,
-                        goal: nutritionData.proteinGoal
-                    )
-                }
-
-                if shows(.carbs) {
-                    statusRow(
-                        systemImage: "c.circle.fill",
-                        tint: .blue,
-                        label: "Carbs",
-                        current: nutritionData.carbohydrates,
-                        goal: nutritionData.carbGoal
-                    )
-                }
-
-                if shows(.fat) {
-                    statusRow(
-                        systemImage: "f.circle.fill",
-                        tint: .yellow,
-                        label: "Fat",
-                        current: nutritionData.fat,
-                        goal: nutritionData.fatGoal
-                    )
-                }
-            }
-        }
-        .padding()
-        .background(
-            LinearGradient(
-                colors: [
-                    Color(.secondarySystemGroupedBackground),
-                    Color(.tertiarySystemGroupedBackground)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 20))
-    }
-
     var todayCard: some View {
         VStack(alignment: .leading, spacing: 12) {
+
             HStack(alignment: .firstTextBaseline) {
                 Text("Today")
                     .font(.headline)
 
                 Spacer()
+            }
 
+            VStack(spacing: 12) {
                 if shows(.calories) {
-                    Text("\(format0(nutritionData.calories)) / \(format0(nutritionData.calorieGoal)) kcal")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                    macroGradientCard(
+                        metric: .calories,
+                        title: "Calories",
+                        systemImage: "flame.fill",
+                        value: nutritionData.calories,
+                        goal: nutritionData.calorieGoal,
+                        tint: .orange,
+                        unit: "kcal"
+                    )
                 }
-            }
 
-            if shows(.calories) {
-                ProgressView(value: caloriesProgress)
-                    .tint(Color.orange)
-            }
+                if shows(.protein) {
+                    macroGradientCard(
+                        metric: .protein,
+                        title: "Protein",
+                        systemImage: "p.circle.fill",
+                        value: nutritionData.protein,
+                        goal: nutritionData.proteinGoal,
+                        tint: .green,
+                        unit: "g"
+                    )
+                }
 
-            if shows(.calories) && (shows(.protein) || shows(.carbs) || shows(.fat)) {
-                Divider()
-            }
+                if shows(.carbs) {
+                    macroGradientCard(
+                        metric: .carbs,
+                        title: "Carbs",
+                        systemImage: "c.circle.fill",
+                        value: nutritionData.carbohydrates,
+                        goal: nutritionData.carbGoal,
+                        tint: .blue,
+                        unit: "g"
+                    )
+                }
 
-            if shows(.protein) {
-                macroProgressRow(
-                    title: "Protein",
-                    value: nutritionData.protein,
-                    goal: nutritionData.proteinGoal,
-                    tint: Color.green,
-                    unit: "g"
-                )
-            }
-
-            if shows(.carbs) {
-                macroProgressRow(
-                    title: "Carbs",
-                    value: nutritionData.carbohydrates,
-                    goal: nutritionData.carbGoal,
-                    tint: Color.blue,
-                    unit: "g"
-                )
-            }
-
-            if shows(.fat) {
-                macroProgressRow(
-                    title: "Fat",
-                    value: nutritionData.fat,
-                    goal: nutritionData.fatGoal,
-                    tint: Color.yellow,
-                    unit: "g"
-                )
+                if shows(.fat) {
+                    macroGradientCard(
+                        metric: .fat,
+                        title: "Fat",
+                        systemImage: "f.circle.fill",
+                        value: nutritionData.fat,
+                        goal: nutritionData.fatGoal,
+                        tint: .yellow,
+                        unit: "g"
+                    )
+                }
             }
         }
         .padding()
-        .background(Color(.secondarySystemGroupedBackground))
+        .background(.ultraThinMaterial)
+        .overlay(
+            RoundedRectangle(cornerRadius: 16)
+                .stroke(Color(.separator).opacity(0.25), lineWidth: 1)
+        )
         .clipShape(RoundedRectangle(cornerRadius: 16))
     }
 
     var goalsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Goals")
-                .font(.headline)
-                .foregroundStyle(.secondary)
-
             NavigationLink {
                 GoalDetailView()
                     .environmentObject(nutritionData)
@@ -302,75 +641,136 @@ private extension DashboardView {
 }
 
 private extension DashboardView {
-    
-    func statusRow(
-        systemImage: String,
-        tint: Color,
-        label: String,
-        current: Double,
-        goal: Double
-    ) -> some View {
-        
-        let safeGoal = max(goal, 1)
-        let percent = Int((current / safeGoal * 100).rounded())
-        
-        let message: String
-        if percent >= 100 {
-            message = "\(label) goal met!"
-        } else {
-            message = "\(percent)% of today’s \(label.lowercased()) goal"
-        }
-        
-        return HStack(spacing: 12) {
-            Image(systemName: systemImage)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(tint)
-            
-            Text(message)
-                .font(.subheadline)
-                .fontWeight(.semibold)
-            
-            Spacer()
-        }
-        .padding(.vertical, 12)
-        .padding(.horizontal, 14)
-        .background(Color(.tertiarySystemFill))
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-    }
-    
-    var caloriesProgress: Double {
-        let safeGoal = max(nutritionData.calorieGoal, 1)
-        return min(max(nutritionData.calories / safeGoal, 0), 1)
-    }
-    
-    func macroProgressRow(
+
+    func macroGradientCard(
+        metric: MetricPreference,
         title: String,
+        systemImage: String,
         value: Double,
         goal: Double,
         tint: Color,
         unit: String
     ) -> some View {
         let safeGoal = max(goal, 1)
-        let p = min(max(value / safeGoal, 0), 1)
-        
-        return VStack(spacing: 6) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(title)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                
+        let rawProgress = max(0, value / safeGoal)
+        let capped = min(rawProgress, 1)
+        let met = rawProgress >= 1
+
+        let percent = Int((min(max(rawProgress, 0), 1) * 100).rounded())
+
+        let overText: String? = {
+            guard value > safeGoal else { return nil }
+            let over = value - safeGoal
+            return "+\(format0(over)) \(unit)"
+        }()
+
+        let eased: Double = {
+            let p = min(max(capped, 0), 1)
+            let k = 7.0
+            let x0 = 0.65
+            let y = 1.0 / (1.0 + exp(-k * (p - x0)))
+            let y0 = 1.0 / (1.0 + exp(-k * (0.0 - x0)))
+            let y1 = 1.0 / (1.0 + exp(-k * (1.0 - x0)))
+            return (y - y0) / (y1 - y0)
+        }()
+
+        let baseOpacity = min(0.10 + 0.26 * eased + (met ? 0.10 : 0.0), 0.50)
+        let strokeOpacity = min(0.12 + 0.22 * eased + (met ? 0.10 : 0.0), 0.45)
+
+        let pulsing = isPulsing(metric)
+        let pulseScale: CGFloat = pulsing ? 1.02 : (met ? 1.01 : 1.0)
+        let pulseShadow: Double = pulsing ? 0.16 : (met ? 0.12 : 0.0)
+        let pulseRadius: CGFloat = pulsing ? 14 : (met ? 10 : 0)
+        let pulseY: CGFloat = pulsing ? 8 : (met ? 6 : 0)
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                HStack(spacing: 8) {
+                    Image(systemName: systemImage)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(tint.opacity(0.95))
+
+                    Text(title)
+                        .font(.subheadline)
+                        .fontWeight(.semibold)
+                }
+
                 Spacer()
-                
-                Text("\(format0(value)) / \(format0(goal)) \(unit)")
+
+                Text("\(percent)%")
                     .font(.subheadline)
                     .fontWeight(.semibold)
+                    .monospacedDigit()
+
+                Image(systemName: met ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(met ? .green : .secondary)
             }
-            
-            ProgressView(value: p)
-                .tint(tint)
+
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("\(format0(value)) / \(format0(goal)) \(unit)")
+                    .font(.subheadline)
+                    .foregroundStyle(.primary)
+                    .monospacedDigit()
+
+                Spacer()
+
+                if let overText {
+                    Text(overText)
+                        .font(.caption)
+                        .fontWeight(.medium)
+                        .foregroundColor(Color(.secondaryLabel))
+                        .monospacedDigit()
+                }
+            }
+
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(Color(.tertiarySystemFill))
+                        .frame(height: 8)
+
+                    Capsule()
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    tint.opacity(0.95),
+                                    tint.opacity(0.60)
+                                ],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                        .frame(width: geo.size.width * CGFloat(capped), height: 8)
+                }
+            }
+            .frame(height: 8)
         }
+        .padding(.vertical, 12)
+        .padding(.horizontal, 14)
+        .background(
+            RoundedRectangle(cornerRadius: 18)
+                .fill(
+                    LinearGradient(
+                        colors: [
+                            tint.opacity(baseOpacity * 1.10),
+                            tint.opacity(baseOpacity * 0.90)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 18)
+                .stroke(tint.opacity(strokeOpacity), lineWidth: met ? 1.5 : 1.0)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 18))
+        .shadow(color: tint.opacity(pulseShadow), radius: pulseRadius, x: 0, y: pulseY)
+        .scaleEffect(pulseScale)
+        .animation(.spring(response: 0.22, dampingFraction: 0.72), value: pulsing)
+        .animation(.easeInOut(duration: 0.25), value: capped)
     }
-    
+
     func format0(_ v: Double) -> String {
         String(format: "%.0f", v)
     }
@@ -378,48 +778,71 @@ private extension DashboardView {
 
 private extension DashboardView {
     var actionButtons: some View {
-        VStack(spacing: 12) {
-            Button {
-                showingSearch = true
-            } label: {
-                HStack {
-                    Image(systemName: "magnifyingglass").font(.title2)
-                    Text("Search Foods").font(.title3).fontWeight(.semibold)
-                }
-                .frame(maxWidth: .infinity)
-                .padding()
-                .background(Color.blue)
-                .foregroundColor(.white)
-                .cornerRadius(12)
-            }
+        VStack(alignment: .leading, spacing: 12) {
 
-            Button {
-                showingManageCustom = true
-            } label: {
-                HStack {
-                    Image(systemName: "fork.knife").font(.title2)
-                    Text("My Foods & Meals").font(.title3).fontWeight(.semibold)
-                }
-                .frame(maxWidth: .infinity)
-                .padding()
-                .background(Color.purple)
-                .foregroundColor(.white)
-                .cornerRadius(12)
-            }
+            Text("Actions")
+                .font(.headline)
+                .foregroundStyle(.primary)
 
-            Button {
-                showingProgress = true
-            } label: {
-                HStack {
-                    Image(systemName: "chart.bar.fill").font(.title2)
-                    Text("Progress").font(.title3).fontWeight(.semibold)
+            VStack(spacing: 12) {
+                Button {
+                    showingSearch = true
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.title2)
+                        Text("Search Foods")
+                            .font(.title3)
+                            .fontWeight(.semibold)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding()
+                    .background(Color.blue)
+                    .foregroundColor(.white)
+                    .cornerRadius(12)
                 }
-                .frame(maxWidth: .infinity)
-                .padding()
-                .background(Color.orange)
-                .foregroundColor(.white)
-                .cornerRadius(12)
+
+                Button {
+                    showingManageCustom = true
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "fork.knife")
+                            .font(.title2)
+                        Text("My Foods & Meals")
+                            .font(.title3)
+                            .fontWeight(.semibold)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding()
+                    .background(Color.purple)
+                    .foregroundColor(.white)
+                    .cornerRadius(12)
+                }
+
+                Button {
+                    showingProgress = true
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "chart.bar.fill")
+                            .font(.title2)
+                        Text("Progress")
+                            .font(.title3)
+                            .fontWeight(.semibold)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding()
+                    .background(Color.orange)
+                    .foregroundColor(.white)
+                    .cornerRadius(12)
+                }
             }
         }
+        .padding()
+        .background(.ultraThinMaterial)
+        .overlay(
+            RoundedRectangle(cornerRadius: 16)
+                .stroke(Color(.separator).opacity(0.25), lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 16))
     }
 }
