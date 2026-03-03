@@ -24,6 +24,13 @@ struct DashboardView: View {
     }
 
     @State private var activeSheet: ActiveSheet? = nil
+    
+    // Required for Patrycks Search functionality
+    @State private var selectedFood: Food?
+    @State private var selectedFoods: [FoodWithServings] = []
+    @State private var showingSearch = false
+    @State private var showingManageCustom = false
+    @State private var showingProgress = false
 
     private var uid: String? { Auth.auth().currentUser?.uid }
 
@@ -43,13 +50,13 @@ struct DashboardView: View {
                     statusHeader
                     todayCard
                     goalsSection
+                    actionButtons  // Patryck's buttons
                 }
                 .padding(.horizontal)
                 .padding(.top, 8)
                 .padding(.bottom, 24)
             }
             .background(Color(.systemGroupedBackground))
-            .navigationTitle("Dashboard")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -83,6 +90,18 @@ struct DashboardView: View {
                 ChangeGoalsView()
                     .environmentObject(nutritionData)
             }
+        }
+        .sheet(isPresented: $showingSearch) {
+            SearchView(nutritionData: nutritionData, selectedFoods: $selectedFoods, isForMeal: false)
+        }
+        .sheet(item: $selectedFood) { food in
+            FoodDetailView(food: food, nutritionData: nutritionData)
+        }
+        .sheet(isPresented: $showingManageCustom) {
+            ManageCustomView(nutritionData: nutritionData)
+        }
+        .sheet(isPresented: $showingProgress) {
+            ProgressLineGraphs(nutritionData: nutritionData)
         }
         .alert("You reached your goal! 🎉", isPresented: $nutritionData.shouldPromptForNewGoal) {
             
@@ -283,7 +302,7 @@ private extension DashboardView {
 }
 
 private extension DashboardView {
-
+    
     func statusRow(
         systemImage: String,
         tint: Color,
@@ -291,26 +310,26 @@ private extension DashboardView {
         current: Double,
         goal: Double
     ) -> some View {
-
+        
         let safeGoal = max(goal, 1)
         let percent = Int((current / safeGoal * 100).rounded())
-
+        
         let message: String
         if percent >= 100 {
             message = "\(label) goal met!"
         } else {
             message = "\(percent)% of today’s \(label.lowercased()) goal"
         }
-
+        
         return HStack(spacing: 12) {
             Image(systemName: systemImage)
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(tint)
-
+            
             Text(message)
                 .font(.subheadline)
                 .fontWeight(.semibold)
-
+            
             Spacer()
         }
         .padding(.vertical, 12)
@@ -318,12 +337,12 @@ private extension DashboardView {
         .background(Color(.tertiarySystemFill))
         .clipShape(RoundedRectangle(cornerRadius: 16))
     }
-
+    
     var caloriesProgress: Double {
         let safeGoal = max(nutritionData.calorieGoal, 1)
         return min(max(nutritionData.calories / safeGoal, 0), 1)
     }
-
+    
     func macroProgressRow(
         title: String,
         value: Double,
@@ -333,26 +352,74 @@ private extension DashboardView {
     ) -> some View {
         let safeGoal = max(goal, 1)
         let p = min(max(value / safeGoal, 0), 1)
-
+        
         return VStack(spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
                 Text(title)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-
+                
                 Spacer()
-
+                
                 Text("\(format0(value)) / \(format0(goal)) \(unit)")
                     .font(.subheadline)
                     .fontWeight(.semibold)
             }
-
+            
             ProgressView(value: p)
                 .tint(tint)
         }
     }
-
+    
     func format0(_ v: Double) -> String {
         String(format: "%.0f", v)
+    }
+}
+
+private extension DashboardView {
+    var actionButtons: some View {
+        VStack(spacing: 12) {
+            Button {
+                showingSearch = true
+            } label: {
+                HStack {
+                    Image(systemName: "magnifyingglass").font(.title2)
+                    Text("Search Foods").font(.title3).fontWeight(.semibold)
+                }
+                .frame(maxWidth: .infinity)
+                .padding()
+                .background(Color.blue)
+                .foregroundColor(.white)
+                .cornerRadius(12)
+            }
+
+            Button {
+                showingManageCustom = true
+            } label: {
+                HStack {
+                    Image(systemName: "fork.knife").font(.title2)
+                    Text("My Foods & Meals").font(.title3).fontWeight(.semibold)
+                }
+                .frame(maxWidth: .infinity)
+                .padding()
+                .background(Color.purple)
+                .foregroundColor(.white)
+                .cornerRadius(12)
+            }
+
+            Button {
+                showingProgress = true
+            } label: {
+                HStack {
+                    Image(systemName: "chart.bar.fill").font(.title2)
+                    Text("Progress").font(.title3).fontWeight(.semibold)
+                }
+                .frame(maxWidth: .infinity)
+                .padding()
+                .background(Color.orange)
+                .foregroundColor(.white)
+                .cornerRadius(12)
+            }
+        }
     }
 }

@@ -83,24 +83,21 @@ struct SearchView: View {
     // Non custom foods search
     var apiFoodsTab: some View {
         VStack(spacing: 16) {
-            // Text area to search
             TextField("Enter food name", text: $fdcId)
                 .textFieldStyle(.roundedBorder)
                 .padding()
-#if os(iOS)
+    #if os(iOS)
                 .keyboardType(.default)
-#endif
+    #endif
                 .onChange(of: fdcId) { oldValue, newValue in
                     debounceTimer?.cancel()
                     
-                    // Clear results if search is empty
                     if newValue.trimmingCharacters(in: .whitespaces).isEmpty {
                         foodsList = []
                         errorMessage = nil
                         return
                     }
                     
-                    // Don't want to be making API calls all the time. This allows us to only make one every 300 ms
                     debounceTimer = Just(newValue)
                         .delay(for: .milliseconds(300), scheduler: RunLoop.main)
                         .sink { _ in
@@ -110,28 +107,76 @@ struct SearchView: View {
                         }
                 }
             
-            // Little circle for loading
             if isLoading {
                 ProgressView()
             }
             
-            // Error
             if let errorMessage {
                 Text(errorMessage)
                     .foregroundColor(.red)
             }
             
-            // List foods that allows a tap-to-view
-            List(foodsList, id: \.fdcId) { food in
-                Button {
-                    selectedFood = food
-                } label: {
-                    HStack {
-                        Text(food.description ?? "")
-                            .foregroundColor(.primary)
-                        Spacer()
-                        Image(systemName: "info.circle")
-                            .foregroundColor(.blue)
+            // Show history when search is empty, results otherwise
+            if fdcId.trimmingCharacters(in: .whitespaces).isEmpty {
+                // History section
+                if nutritionData.foodHistory.isEmpty {
+                    VStack(spacing: 16) {
+                        Image(systemName: "clock")
+                            .font(.system(size: 60))
+                            .foregroundColor(.gray)
+                        Text("No History Yet")
+                            .font(.title2)
+                            .fontWeight(.semibold)
+                        Text("Foods you log will appear here")
+                            .foregroundColor(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Recent")
+                            .font(.headline)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal)
+                        
+                        List(nutritionData.foodHistory) { loggedFood in
+                            HStack {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(loggedFood.food.description ?? "Unknown Food")
+                                        .font(.body)
+                                        .fontWeight(.medium)
+                                    
+                                    Text(formatDate(loggedFood.timestamp))
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                }
+                                
+                                Spacer()
+                                
+                                Button(action: {
+                                    relogFood(loggedFood.food)
+                                }) {
+                                    Image(systemName: "plus.circle.fill")
+                                        .font(.title2)
+                                        .foregroundColor(.blue)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .padding(.vertical, 4)
+                        }
+                    }
+                }
+            } else {
+                List(foodsList, id: \.fdcId) { food in
+                    Button {
+                        selectedFood = food
+                    } label: {
+                        HStack {
+                            Text(food.description ?? "")
+                                .foregroundColor(.primary)
+                            Spacer()
+                            Image(systemName: "info.circle")
+                                .foregroundColor(.blue)
+                        }
                     }
                 }
             }
@@ -229,5 +274,60 @@ struct SearchView: View {
         }
         
         isLoading = false
+    }
+    
+    private func formatDate(_ date: Date) -> String {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .abbreviated
+        return formatter.localizedString(for: date, relativeTo: Date())
+    }
+
+    private func relogFood(_ food: Food) {
+        guard let nutrients = food.foodNutrients else { return }
+        
+        let uniqueNutrients = Dictionary(grouping: nutrients, by: { $0.name ?? "Unknown" })
+            .compactMap { $0.value.first }
+        
+        var caloriesAdded = false
+        var carbsAdded = false
+        var fatAdded = false
+        var proteinAdded = false
+        
+        for nutrient in uniqueNutrients {
+            guard let amount = nutrient.amount,
+                  let name = nutrient.name?.lowercased() else { continue }
+            
+            let unit = nutrient.unitName?.uppercased() ?? ""
+            
+            if !caloriesAdded && (name.contains("energy") || name.contains("calories")) {
+                if unit.contains("KJ") {
+                    nutritionData.calories += amount / 4.184
+                } else {
+                    nutritionData.calories += amount
+                }
+                caloriesAdded = true
+            } else if !carbsAdded && name.contains("carbohydrate") {
+                if unit.contains("MG") {
+                    nutritionData.carbohydrates += amount / 1000.0
+                } else {
+                    nutritionData.carbohydrates += amount
+                }
+                carbsAdded = true
+            } else if !fatAdded && (name.contains("total lipid") || name.contains("fat")) {
+                if unit.contains("MG") {
+                    nutritionData.fat += amount / 1000.0
+                } else {
+                    nutritionData.fat += amount
+                }
+                fatAdded = true
+            } else if !proteinAdded && name.contains("protein") {
+                if unit.contains("MG") {
+                    nutritionData.protein += amount / 1000.0
+                } else {
+                    nutritionData.protein += amount
+                }
+                proteinAdded = true
+            }
+        }
     }
 }

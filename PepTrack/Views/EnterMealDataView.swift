@@ -96,9 +96,6 @@ struct EnterMealDataView: View {
                     isForMeal: true
                 )
             }
-            .sheet(isPresented: $showingHistory) {
-                HistoryView(nutritionData: nutritionData)
-            }
         }
     }
 }
