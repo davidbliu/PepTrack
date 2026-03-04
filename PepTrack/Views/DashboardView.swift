@@ -17,7 +17,6 @@ struct DashboardView: View {
 
     private enum ActiveSheet: Identifiable {
         case enterMeal
-        case settings
         case changeGoals
         case updateWeight
         var id: Int { hashValue }
@@ -52,6 +51,7 @@ struct DashboardView: View {
     @State private var showingSearch = false
     @State private var showingManageCustom = false
     @State private var showingProgress = false
+    @State private var showingTodaysLog = false
 
     private var uid: String? { Auth.auth().currentUser?.uid }
 
@@ -64,6 +64,7 @@ struct DashboardView: View {
         || showingSearch
         || showingManageCustom
         || showingProgress
+        || showingTodaysLog
         || selectedFood != nil
     }
 
@@ -89,18 +90,6 @@ struct DashboardView: View {
                 }
                 .background(Color(.systemGroupedBackground))
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            activeSheet = .settings
-                        } label: {
-                            Image(systemName: "gearshape")
-                                .font(.headline)
-                                .symbolRenderingMode(.hierarchical)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
 
                 if showBigCelebration {
                     GoalConfettiView()
@@ -184,10 +173,6 @@ struct DashboardView: View {
                 EnterMealDataView()
                     .environmentObject(nutritionData)
 
-            case .settings:
-                AppSettingsView()
-                    .environmentObject(nutritionData)
-
             case .changeGoals:
                 ChangeGoalsView()
                     .environmentObject(nutritionData)
@@ -216,6 +201,11 @@ struct DashboardView: View {
             handleReturnedToDashboardFromSheet()
         }) {
             ProgressLineGraphs(nutritionData: nutritionData)
+        }
+        .sheet(isPresented: $showingTodaysLog, onDismiss: {
+            handleReturnedToDashboardFromSheet()
+        }) {
+            TodaysLogView(nutritionData: nutritionData)
         }
 
         .alert(popupTitle(), isPresented: $showPopup) {
@@ -475,6 +465,7 @@ private extension DashboardView {
     }
 
     func startBigCelebrationAnimation() {
+        SoundManager.instance.playSound(named: "achievement", withExtension: "wav")
         withAnimation(.easeInOut(duration: 0.2)) {
             showBigCelebration = true
         }
@@ -588,7 +579,15 @@ private extension DashboardView {
 private extension DashboardView {
     var headerSection: some View {
         let name = viewModel.currentUser?.fullname ?? "User"
-        return VStack(alignment: .leading, spacing: 6) {
+        let dateString: String = {
+            let f = DateFormatter()
+            f.dateFormat = "EEEE, MMMM d"
+            return f.string(from: Date())
+        }()
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(dateString)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
             Text("Welcome, \(name)")
                 .font(.largeTitle)
                 .fontWeight(.semibold)
@@ -656,6 +655,10 @@ private extension DashboardView {
                     )
                 }
             }
+
+            Divider()
+
+            DailyListView()
         }
         .padding()
         .background(.ultraThinMaterial)
@@ -679,6 +682,11 @@ private extension DashboardView {
             }
             .buttonStyle(.plain)
         }
+    }
+
+    var dailyTasksSection: some View {
+        DailyListView()
+            .frame(height: 280)
     }
 }
 
@@ -821,62 +829,34 @@ private extension DashboardView {
 private extension DashboardView {
     var actionButtons: some View {
         VStack(alignment: .leading, spacing: 12) {
-
             Text("Actions")
                 .font(.headline)
                 .foregroundStyle(.primary)
 
-            VStack(spacing: 12) {
-                Button {
-                    showingSearch = true
-                } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: "magnifyingglass")
-                            .font(.title2)
-                        Text("Search Foods")
-                            .font(.title3)
-                            .fontWeight(.semibold)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding()
-                    .background(Color.blue)
-                    .foregroundColor(.white)
-                    .cornerRadius(12)
-                }
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                actionTile(
+                    icon: "magnifyingglass",
+                    label: "Search Foods",
+                    tint: Color.blue
+                ) { showingSearch = true }
 
-                Button {
-                    showingManageCustom = true
-                } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: "fork.knife")
-                            .font(.title2)
-                        Text("My Foods & Meals")
-                            .font(.title3)
-                            .fontWeight(.semibold)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding()
-                    .background(Color.purple)
-                    .foregroundColor(.white)
-                    .cornerRadius(12)
-                }
+                actionTile(
+                    icon: "fork.knife",
+                    label: "My Foods & Meals",
+                    tint: Color.purple
+                ) { showingManageCustom = true }
 
-                Button {
-                    showingProgress = true
-                } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: "chart.bar.fill")
-                            .font(.title2)
-                        Text("Progress")
-                            .font(.title3)
-                            .fontWeight(.semibold)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding()
-                    .background(Color.orange)
-                    .foregroundColor(.white)
-                    .cornerRadius(12)
-                }
+                actionTile(
+                    icon: "chart.bar.fill",
+                    label: "Progress",
+                    tint: Color.orange
+                ) { showingProgress = true }
+
+                actionTile(
+                    icon: "list.bullet.rectangle",
+                    label: "Today's Log",
+                    tint: Color.teal
+                ) { showingTodaysLog = true }
             }
         }
         .padding()
@@ -886,5 +866,39 @@ private extension DashboardView {
                 .stroke(Color(.separator).opacity(0.25), lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+
+    func actionTile(icon: String, label: String, tint: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(tint.opacity(0.15))
+                        .frame(width: 38, height: 38)
+                    Image(systemName: icon)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(tint)
+                }
+
+                Text(label)
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(.primary)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .background(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(Color(.secondarySystemGroupedBackground))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(tint.opacity(0.18), lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
     }
 }

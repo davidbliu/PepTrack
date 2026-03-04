@@ -171,19 +171,36 @@ class AuthViewModel: ObservableObject {
         }
     }
     
-    func resetOnboardingCompleted() async {
+    func updateFullname(_ fullname: String) async {
         guard let uid = Auth.auth().currentUser?.uid else { return }
         do {
             try await Firestore.firestore()
                 .collection("users")
                 .document(uid)
-                .updateData([
-                    "hasCompletedOnboarding": false
-                ])
-            UserDefaults.standard.set(false, forKey: hasCompletedOnboardingKey(for: uid))
+                .updateData(["fullname": fullname])
             await fetchUser()
         } catch {
-            print("DEBUG: Failed to reset onboarding status with error \(error.localizedDescription)")
+            print("DEBUG: Failed to update fullname with error \(error.localizedDescription)")
+        }
+    }
+
+    func resetOnboardingCompleted() async {
+        guard let uid = Auth.auth().currentUser?.uid else { return }
+        if var user = self.currentUser {
+            user.hasCompletedOnboarding = false
+            self.currentUser = user
+        }
+        UserDefaults.standard.set(false, forKey: hasCompletedOnboardingKey(for: uid))
+        UserDefaults.standard.removeObject(forKey: "selectedTaskIDs")
+        UserDefaults.standard.removeObject(forKey: "completedItems")
+        UserDefaults.standard.removeObject(forKey: "lastSavedDate")
+        do {
+            try await Firestore.firestore()
+                .collection("users")
+                .document(uid)
+                .updateData(["hasCompletedOnboarding": false])
+        } catch {
+            print("DEBUG: Failed to reset onboarding with error \(error.localizedDescription)")
         }
     }
 }

@@ -4,13 +4,28 @@
 //
 //  Created by UCSC on 2/15/26.
 //
-// Patryck and Lauren were conflicting ContentView
 
 import SwiftUI
 
 struct MainAppView: View {
 
-    var body: some View {
-        DashboardView()
+  @EnvironmentObject private var nutritionData: NutritionData
+
+  var body: some View {
+    TabView {
+
+      DashboardView()
+        .tabItem {
+          Label("Home", systemImage: "house.fill")
+        }
+
+      ProfileTabView()
+        .tabItem {
+          Label("Profile", systemImage: "person.fill")
+        }
     }
+    .task {
+      await nutritionData.loadHistoryForCurrentUser()
+    }
+  }
 }

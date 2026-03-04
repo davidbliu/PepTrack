@@ -162,21 +162,6 @@ private extension GoalDetailView {
                 let atGoal = remaining <= 0.01
                 let weightTint: Color = atGoal ? .green : .accentColor
 
-                GeometryReader { geo in
-                    let fraction = atGoal ? 1.0 : weightProgressFraction(remaining: remaining)
-                    ZStack(alignment: .leading) {
-                        Capsule()
-                            .fill(Color(.systemBackground).opacity(0.35))
-                            .frame(height: 8)
-
-                        Capsule()
-                            .fill(weightTint.opacity(0.9))
-                            .frame(width: geo.size.width * CGFloat(fraction), height: 8)
-                            .animation(.easeInOut(duration: 0.25), value: fraction)
-                    }
-                }
-                .frame(height: 8)
-
                 HStack {
                     Text(atGoal ? "Goal reached 🎉" : "\(format1(remaining)) \(unit) \(directionWord)")
                         .font(.subheadline.weight(.semibold))
@@ -193,6 +178,21 @@ private extension GoalDetailView {
                             .foregroundStyle(.green)
                     }
                 }
+
+                GeometryReader { geo in
+                    let fraction = atGoal ? 1.0 : weightProgressFraction(remaining: remaining)
+                    ZStack(alignment: .leading) {
+                        Capsule()
+                            .fill(Color(.systemBackground).opacity(0.35))
+                            .frame(height: 8)
+
+                        Capsule()
+                            .fill(weightTint.opacity(0.9))
+                            .frame(width: geo.size.width * CGFloat(fraction), height: 8)
+                            .animation(.easeInOut(duration: 0.25), value: fraction)
+                    }
+                }
+                .frame(height: 8)
             } else {
                 Text("Add your current and goal weight to track progress.")
                     .font(.caption)
@@ -246,6 +246,8 @@ private extension GoalDetailView {
                     met: fatMet
                 )
             }
+
+            Divider().opacity(0.35)
 
             HStack {
                 Text(statusText)

@@ -223,9 +223,7 @@ struct FoodDetailView: View {
             }
         }
         
-        // Add to history only if food does not already appear in it
-        if !nutritionData.foodHistory.contains(where: { $0.food.fdcId == food.fdcId }) {
-            nutritionData.addToHistory(food: food)
-        }
+        // Always add to history so Today's Log reflects every logged entry
+        nutritionData.addToHistory(food: food)
     }
 }

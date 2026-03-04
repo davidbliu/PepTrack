@@ -137,8 +137,16 @@ struct SearchView: View {
                             .font(.headline)
                             .foregroundStyle(.secondary)
                             .padding(.horizontal)
-                        
-                        List(nutritionData.foodHistory) { loggedFood in
+
+                        let dedupedHistory: [LoggedFood] = {
+                            var seen = Set<Int>()
+                            return nutritionData.foodHistory.filter { entry in
+                                let id = entry.food.fdcId ?? 0
+                                return seen.insert(id).inserted
+                            }
+                        }()
+
+                        List(dedupedHistory) { loggedFood in
                             HStack {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(loggedFood.food.description ?? "Unknown Food")
@@ -329,5 +337,7 @@ struct SearchView: View {
                 proteinAdded = true
             }
         }
+
+        nutritionData.addToHistory(food: food)
     }
 }
