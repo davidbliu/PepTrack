@@ -401,4 +401,43 @@ extension NutritionData {
         
         return streak
     }
-}
+    
+        // increments nutrition streak if user hits all their targets for the day
+        var allMacrosStreak: Int {
+            var streak = 0
+            let calendar = Calendar.current
+            var currentDate = Date()
+            
+            while true {
+                let foodsForDay = foodHistory.filter {
+                    calendar.isDate($0.timestamp, inSameDayAs: currentDate)
+                }
+                
+                let calories = sumNutrient(foodsForDay, nutrient: "calories")
+                let protein  = sumNutrient(foodsForDay, nutrient: "protein")
+                let carbs    = sumNutrient(foodsForDay, nutrient: "carbs")
+                let fat      = sumNutrient(foodsForDay, nutrient: "fat")
+                
+                func withinRange(_ value: Double, goal: Double) -> Bool {
+                    guard goal > 0 else { return false }
+                    return value >= goal * 0.9 && value <= goal * 1.1
+                }
+                
+                let allMet = withinRange(calories, goal: calorieGoal)
+                          && withinRange(protein,  goal: proteinGoal)
+                          && withinRange(carbs,    goal: carbGoal)
+                          && withinRange(fat,      goal: fatGoal)
+                
+                if allMet {
+                    streak += 1
+                } else {
+                    break
+                }
+                
+                guard let previous = calendar.date(byAdding: .day, value: -1, to: currentDate) else { break }
+                currentDate = previous
+            }
+            
+            return streak
+        }
+    }

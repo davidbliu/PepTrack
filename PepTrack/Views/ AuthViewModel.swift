@@ -20,6 +20,7 @@ protocol AuthentificationFormProtocol {
 class AuthViewModel: ObservableObject {
     @Published var userSession: FirebaseAuth.User?
     @Published var currentUser: User?
+    @Published var authError: String? = nil
      
     init() {
         self.userSession = Auth.auth().currentUser
@@ -93,12 +94,13 @@ class AuthViewModel: ObservableObject {
         do {
             let result = try await Auth.auth().signIn(withEmail: email, password: password)
             self.userSession = result.user
+            self.authError = nil
             await fetchUser()
         } catch {
-            print("DEBUG: Failed to log in with error \(error.localizedDescription)")
+            self.authError = "Account not found. Please try again or sign up."
+//            print("DEBUG: Failed to log in with error \(error.localizedDescription)")
         }
     }
-
     
     func createUser(withEmail email: String, password: String, fullname: String) async throws {
         do {
@@ -125,9 +127,9 @@ class AuthViewModel: ObservableObject {
     
     func signOut() {
         do {
-            try Auth.auth().signOut()
-            self.userSession = nil
-            self.currentUser = nil
+            try Auth.auth().signOut() // signs out user on backend
+            self.userSession = nil // wipes out user session and moves to log in screen
+            self.currentUser = nil // wipes out curr user data model
             resetOnboardingForNewSession()
         } catch {
             print("DEBUG: Failed to sign out with error \(error.localizedDescription)")
@@ -144,7 +146,7 @@ class AuthViewModel: ObservableObject {
             .collection("users")
             .document(uid)
             .getDocument() else { return }
-        self.currentUser = try? snapshot.data(as: User.self)
+        self.currentUser = try? snapshot.data(as: User.self)  // Fixed: "User:self" → "User.self"
         
         let completed = snapshot.data()?["hasCompletedOnboarding"] as? Bool ?? false
         UserDefaults.standard.set(completed, forKey: hasCompletedOnboardingKey(for: uid))

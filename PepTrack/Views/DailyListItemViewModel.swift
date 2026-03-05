@@ -17,10 +17,11 @@ class DailyListItemViewModel: ObservableObject {
     private let completeKey = "completedItems"
     private let dateKey = "lastSavedDate"
     private let selectedTasksKey = "selectedTaskIDs"
+    private let dailyCountKey = "dailyTaskCount"
     
     var progress: Double {
-        guard !items.isEmpty else { return 0 }
-        let completed = items.filter { $0.isCompleted }.count
+        guard !items.isEmpty else {return 0}
+        let completed = items.filter {$0.isCompleted}.count
         return Double(completed) / Double(items.count)
     }
     
@@ -39,6 +40,7 @@ class DailyListItemViewModel: ObservableObject {
                 DailyListItem(id: "lw5", title: "Avoid sugary drinks for a day"),
                 DailyListItem(id: "lw6", title: "Take a 20 min walk"),
                 DailyListItem(id: "lw7", title: "Eat a vegetable with dinner"),
+//                DailyListItem(id: "lw8", title: "Skip late night snacking"),
             ]
         case .gainWeight:
             return [
@@ -67,25 +69,32 @@ class DailyListItemViewModel: ObservableObject {
         }
     }
     
-    func loadDailyTasks() {
+    private func loadDailyTasks() {
         let goal = loadGoal()
         let pool = Self.taskPool(for: goal)
-        let count = min(4, pool.count)
+        let count = min(4, pool.count) // show 4 tasks per day
         
         if isNewDay() {
+            // New day — pick random tasks and save
             defaults.set(Date().timeIntervalSince1970, forKey: dateKey)
             defaults.removeObject(forKey: completeKey)
-            let selected = pool.shuffled().prefix(count).map { $0.id }
+            
+            let selected = pool.shuffled().prefix(count).map {$0.id}
             defaults.set(Array(selected), forKey: selectedTasksKey)
-            items = pool.filter { selected.contains($0.id) }
+            
+            items = pool.filter {selected.contains($0.id)}
         } else {
+            // Same day — restore yesterday's selection
             let savedIDs = defaults.stringArray(forKey: selectedTasksKey) ?? []
+            
             if savedIDs.isEmpty {
-                let selected = pool.shuffled().prefix(count).map { $0.id }
+                // Fallback if no saved selection
+                let selected = pool.shuffled().prefix(count).map {$0.id}
                 defaults.set(Array(selected), forKey: selectedTasksKey)
-                items = pool.filter { selected.contains($0.id) }
+                items = pool.filter {selected.contains($0.id)}
             } else {
-                items = pool.filter { savedIDs.contains($0.id) }
+                items = pool.filter {savedIDs.contains($0.id)}
+                // Restore completed state
                 let completed = Set(defaults.stringArray(forKey: completeKey) ?? [])
                 for index in items.indices {
                     items[index].isCompleted = completed.contains(items[index].id)
@@ -101,13 +110,15 @@ class DailyListItemViewModel: ObservableObject {
             let jsonString = defaults.string(forKey: key),
             let data = jsonString.data(using: .utf8),
             let onboardingData = try? JSONDecoder().decode(OnboardingData.self, from: data)
-        else { return nil }
+        else {return nil}
         return onboardingData.goal
     }
     
     func toggle(_ item: DailyListItem) {
-        guard let index = items.firstIndex(where: { $0.id == item.id }) else { return }
-        items[index].isCompleted.toggle()
+        guard let index = items.firstIndex(where: {$0.id == item.id}) else {return}
+        // Prevent unchecking — once done, it stays done until next day
+        guard !items[index].isCompleted else {return}
+        items[index].isCompleted = true
         saveState()
     }
 
@@ -117,11 +128,11 @@ class DailyListItemViewModel: ObservableObject {
         defaults.removeObject(forKey: selectedTasksKey)
         let goal = loadGoal()
         let pool = Self.taskPool(for: goal)
-        let count = min(4, pool.count)
-        let selected = pool.shuffled().prefix(count).map { $0.id }
+        let count = min(4, pool.count) // show 4 tasks per day
+        let selected = pool.shuffled().prefix(count).map {$0.id}
         defaults.set(Array(selected), forKey: selectedTasksKey)
         defaults.set(Date().timeIntervalSince1970, forKey: dateKey)
-        items = pool.filter { selected.contains($0.id) }
+        items = pool.filter {selected.contains($0.id)}
     }
 
     func resetCompletion() {
@@ -135,7 +146,7 @@ class DailyListItemViewModel: ObservableObject {
         let goal = loadGoal()
         let pool = Self.taskPool(for: goal)
         let savedIDs = defaults.stringArray(forKey: selectedTasksKey) ?? []
-        let poolIDs = Set(pool.map { $0.id })
+        let poolIDs = Set(pool.map {$0.id})
         let savedSet = Set(savedIDs)
         if !savedIDs.isEmpty && savedSet.isDisjoint(with: poolIDs) {
             reset()
@@ -146,14 +157,27 @@ class DailyListItemViewModel: ObservableObject {
 
     private func isNewDay() -> Bool {
         let savedTimeInterval = defaults.double(forKey: dateKey)
-        guard savedTimeInterval != 0 else { return true }
+        guard savedTimeInterval != 0 else {return true}
         let savedDate = Date(timeIntervalSince1970: savedTimeInterval)
         return !Calendar.current.isDateInToday(savedDate)
     }
     
-    private func saveState() {
-        let completedIDs = items.filter { $0.isCompleted }.map { $0.id }
-        defaults.set(completedIDs, forKey: completeKey)
-        defaults.set(Date().timeIntervalSince1970, forKey: dateKey)
+    private func loadState() {
+        if isNewDay() {
+            defaults.set(Date().timeIntervalSince1970, forKey: dateKey)
+            defaults.removeObject(forKey: completeKey)
+        } else {
+            let completed = Set(defaults.stringArray(forKey: completeKey) ?? [])
+            for index in items.indices {
+                items[index].isCompleted = completed.contains(items[index].id)
+            }
+        }
     }
+    
+    private func saveState() {
+        let completedIDs = items.filter {$0.isCompleted}.map {$0.id}
+        defaults.set(completedIDs, forKey: completeKey)
+        defaults.set(Date().timeIntervalSince1970, forKey: dateKey)  // ← correct
+    }
+
 }

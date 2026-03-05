@@ -9,7 +9,7 @@ import SwiftUI
 
 struct LogInView: View {
     @Binding var showSignUp: Bool
-    
+
     @State private var email = ""
     @State private var password = ""
     @EnvironmentObject var viewModel: AuthViewModel
@@ -42,15 +42,15 @@ struct LogInView: View {
                             .shadow(radius: 14, y: 8)
 
                         VStack(spacing: 4) {
-                                Text("Welcome to")
-                                    .font(.system(size: 18, weight: .semibold, design: .rounded))
-                                    .foregroundStyle(.secondary)
+                            Text("Welcome to")
+                                .font(.system(size: 18, weight: .semibold, design: .rounded))
+                                .foregroundStyle(.secondary)
 
-                                Text("PEPTRACK")
-                                    .font(.system(size: 32, weight: .bold, design: .rounded))
-                                    .tracking(1.4)
-                            }
-                            .padding(.top, 4)
+                            Text("PEPTRACK")
+                                .font(.system(size: 32, weight: .bold, design: .rounded))
+                                .tracking(1.4)
+                        }
+                        .padding(.top, 4)
 
                         Text("Track nutrition. Hit your goals. Stay consistent.")
                             .font(.callout)
@@ -68,6 +68,7 @@ struct LogInView: View {
                                       title:"Email Address",
                                       placeholder: "name@example.com")
                             .autocapitalization(.none)
+                            .onChange(of: email) {viewModel.authError = nil}
                             
                             InputView(text: $password,
                                       title: "Password",
@@ -75,7 +76,8 @@ struct LogInView: View {
                                       isSecureField: true)
                         }
                         .padding(.top, 12)
-                        
+                        .onChange(of: email) {viewModel.authError = nil}
+
                         // sign in button
                         Button {
                             UIApplication.shared.sendAction(
@@ -84,13 +86,9 @@ struct LogInView: View {
                             )
 
                             Task {
-                                do {
-                                    try await viewModel.signIn(withEmail: email, password: password)
-                                    await nutritionData.loadDailyTotalsForCurrentUser()
-                                    await nutritionData.loadHistoryForCurrentUser()
-                                } catch {
-                                    print("DEBUG: Login failed with error \(error.localizedDescription)")
-                                }
+                                try await viewModel.signIn(withEmail: email, password: password)
+                                await nutritionData.loadDailyTotalsForCurrentUser()
+                                await nutritionData.loadHistoryForCurrentUser()
                             }
                         } label: {
                             HStack{
@@ -107,8 +105,17 @@ struct LogInView: View {
                         .disabled(!formIsValid)
                         .opacity(formIsValid ? 1.0 : 0.5)
                         .cornerRadius(14)
-                        .padding(.top, 8)
-                        
+                        .padding(.top, 24)
+
+                        if let error = viewModel.authError {
+                            Text(error)
+                                .foregroundColor(.red)
+                                .font(.footnote)
+                                .padding(.top, 8)
+                        }
+
+                        Spacer()
+
                         // sign up button
                         Button {
                             showSignUp = true

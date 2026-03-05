@@ -584,13 +584,45 @@ private extension DashboardView {
             f.dateFormat = "EEEE, MMMM d"
             return f.string(from: Date())
         }()
-        return VStack(alignment: .leading, spacing: 4) {
+        return VStack(alignment: .leading, spacing: 8) {
             Text(dateString)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
             Text("Welcome, \(name)")
                 .font(.largeTitle)
                 .fontWeight(.semibold)
+
+            HStack(spacing: 6) {
+                if nutritionData.currentLoggingStreak > 0 {
+                    HStack(spacing: 4) {
+                        Image(systemName: "pencil.circle.fill")
+                            .font(.caption2)
+                        Text("\(nutritionData.currentLoggingStreak) Day Logging Streak")
+                            .font(.caption2)
+                            .fontWeight(.medium)
+                    }
+                    .foregroundColor(.blue)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.blue.opacity(0.1))
+                    .clipShape(Capsule())
+                }
+
+                if nutritionData.allMacrosStreak > 0 {
+                    HStack(spacing: 4) {
+                        Image(systemName: "flame.fill")
+                            .font(.caption2)
+                        Text("\(nutritionData.allMacrosStreak) Day Nutrition Streak")
+                            .font(.caption2)
+                            .fontWeight(.medium)
+                    }
+                    .foregroundColor(.orange)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.orange.opacity(0.1))
+                    .clipShape(Capsule())
+                }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, 8)

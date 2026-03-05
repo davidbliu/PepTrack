@@ -8,6 +8,7 @@
 import SwiftUI
 import SpriteKit
 import AVKit
+
 class SoundManager {
     static let instance = SoundManager()
     var player: AVAudioPlayer?
@@ -22,6 +23,7 @@ class SoundManager {
         }
     }
 }
+
 struct DailyListView: View {
     @StateObject private var vm = DailyListItemViewModel()
     @State var isFullyCompleted = false
@@ -83,7 +85,7 @@ struct DailyListView: View {
                     isFullyCompleted = vm.progress >= 1.0
                 }
                 if vm.progress >= 1.0 {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                         withAnimation {
                             isFullyCompleted = false
                         }
