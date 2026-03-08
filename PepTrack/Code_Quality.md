@@ -45,6 +45,7 @@ swiftformat . --lint --swift-version 5.10 > swiftformat.txt
 
 ### Tool
 - **Periphery** 
+Make sure the .periphery.yml file is in the codebase.
 
 ### Install (if needed)
 ```bash
@@ -53,12 +54,7 @@ brew install peripheryapp/periphery/periphery
 
 ### Run scan
 ```bash
-periphery scan --project PepTrack.xcodeproj --schemes PepTrack -- -destination "platform=iOS Simulator,name=iPhone 17"
-```
-
-### Save report to file
-```bash
-periphery scan --project PepTrack.xcodeproj --schemes PepTrack -- -destination "platform=iOS Simulator,name=iPhone 17" > periphery.txt
+periphery scan --config .periphery.yml --clean-build -- -destination "platform=iOS Simulator,name=iPhone 17"
 ```
 
 ---

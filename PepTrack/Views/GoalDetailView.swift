@@ -15,8 +15,6 @@ struct GoalDetailView: View {
     @EnvironmentObject var nutritionData: NutritionData
     @Environment(\.dismiss) private var dismiss
 
-    @AppStorage("onboardingData") private var onboardingDataJSON: String = ""
-
     @State private var showChangeGoals: Bool = false
     @State private var showUpdateWeightSheet: Bool = false
 

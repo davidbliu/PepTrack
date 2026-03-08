@@ -185,7 +185,7 @@ struct PasswordReq: View {
     }
 }
 
-extension SignUpView: AuthentificationFormProtocol {
+private extension SignUpView {
     var formIsValid: Bool {
         return !email.isEmpty
         && email.contains("@")

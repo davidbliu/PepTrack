@@ -12,10 +12,6 @@ import FirebaseAuth
 import SwiftUI
 import Combine
 
-protocol AuthentificationFormProtocol {
-    var formIsValid: Bool { get }
-}
-
 @MainActor
 class AuthViewModel: ObservableObject {
     @Published var userSession: FirebaseAuth.User?
@@ -136,10 +132,6 @@ class AuthViewModel: ObservableObject {
         }
     }
     
-    func deleteAcc() {
-        
-    }
-    
     func fetchUser() async {
         guard let uid = Auth.auth().currentUser?.uid else { return }
         guard let snapshot = try? await Firestore.firestore()
@@ -186,23 +178,4 @@ class AuthViewModel: ObservableObject {
         }
     }
 
-    func resetOnboardingCompleted() async {
-        guard let uid = Auth.auth().currentUser?.uid else { return }
-        if var user = self.currentUser {
-            user.hasCompletedOnboarding = false
-            self.currentUser = user
-        }
-        UserDefaults.standard.set(false, forKey: hasCompletedOnboardingKey(for: uid))
-        UserDefaults.standard.removeObject(forKey: "selectedTaskIDs")
-        UserDefaults.standard.removeObject(forKey: "completedItems")
-        UserDefaults.standard.removeObject(forKey: "lastSavedDate")
-        do {
-            try await Firestore.firestore()
-                .collection("users")
-                .document(uid)
-                .updateData(["hasCompletedOnboarding": false])
-        } catch {
-            print("DEBUG: Failed to reset onboarding with error \(error.localizedDescription)")
-        }
-    }
 }

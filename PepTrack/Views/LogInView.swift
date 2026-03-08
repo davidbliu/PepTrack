@@ -142,7 +142,7 @@ struct LogInView: View {
     }
 }
 
-extension LogInView: AuthentificationFormProtocol {
+private extension LogInView {
     var formIsValid: Bool {
         return !email.isEmpty
         && email.contains("@")

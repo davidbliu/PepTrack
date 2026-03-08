@@ -170,6 +170,12 @@ class NutritionData: ObservableObject {
         }
     }
 
+    deinit {
+        if let authListenerHandle {
+            Auth.auth().removeStateDidChangeListener(authListenerHandle)
+        }
+    }
+
     private func onboardingDataKey(for uid: String) -> String {
         "onboardingData.\(uid)"
     }

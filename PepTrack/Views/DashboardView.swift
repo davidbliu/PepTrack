@@ -12,9 +12,6 @@ struct DashboardView: View {
     @EnvironmentObject var nutritionData: NutritionData
     @EnvironmentObject var viewModel: AuthViewModel
 
-    @AppStorage("hasCompletedOnboarding") private var hasCompletedOnboarding = false
-    @AppStorage("onboardingData") private var onboardingDataJSON: String = ""
-
     private enum ActiveSheet: Identifiable {
         case enterMeal
         case changeGoals
@@ -716,10 +713,6 @@ private extension DashboardView {
         }
     }
 
-    var dailyTasksSection: some View {
-        DailyListView()
-            .frame(height: 280)
-    }
 }
 
 private extension DashboardView {

@@ -17,7 +17,6 @@ class DailyListItemViewModel: ObservableObject {
     private let completeKey = "completedItems"
     private let dateKey = "lastSavedDate"
     private let selectedTasksKey = "selectedTaskIDs"
-    private let dailyCountKey = "dailyTaskCount"
     
     var progress: Double {
         guard !items.isEmpty else {return 0}
@@ -160,18 +159,6 @@ class DailyListItemViewModel: ObservableObject {
         guard savedTimeInterval != 0 else {return true}
         let savedDate = Date(timeIntervalSince1970: savedTimeInterval)
         return !Calendar.current.isDateInToday(savedDate)
-    }
-    
-    private func loadState() {
-        if isNewDay() {
-            defaults.set(Date().timeIntervalSince1970, forKey: dateKey)
-            defaults.removeObject(forKey: completeKey)
-        } else {
-            let completed = Set(defaults.stringArray(forKey: completeKey) ?? [])
-            for index in items.indices {
-                items[index].isCompleted = completed.contains(items[index].id)
-            }
-        }
     }
     
     private func saveState() {

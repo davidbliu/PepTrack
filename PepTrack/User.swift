@@ -23,6 +23,3 @@ struct User: Identifiable, Codable {
     }
 }
 
-extension User {
-    static var MOCK_USER = User(id: NSUUID().uuidString, fullname: "Lena Frez", email: "test@gmail.com")
-}

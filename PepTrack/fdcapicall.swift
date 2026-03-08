@@ -34,7 +34,6 @@ struct Food: Codable, Identifiable {
 // Error
 enum FDCAPIError: Error {
     case invalidURL
-    case networkError(Error)
     case decodingError(Error)
     case apiError(String)
 }

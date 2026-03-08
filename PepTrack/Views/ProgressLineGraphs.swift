@@ -328,24 +328,6 @@ extension NutritionData {
         return total
     }
     
-    // MARK: - Today Totals
-
-    var todayFoods: [LoggedFood] {
-        let calendar = Calendar.current
-        return foodHistory.filter {
-            calendar.isDateInToday($0.timestamp)
-        }
-    }
-
-    var todayCalories: Double {
-        sumNutrient(todayFoods, nutrient: "calories")
-    }
-
-    var caloriePercentToday: Double {
-        guard calorieGoal > 0 else { return 0 }
-        return todayCalories / calorieGoal
-    }
-    
     // MARK: - Logging Streak
 
     var currentLoggingStreak: Int {
@@ -370,38 +352,6 @@ extension NutritionData {
         
         return streak
     }
-    // MARK: - Nutrition Streak
-
-    private func didMeetCalorieGoal(on date: Date) -> Bool {
-        let calendar = Calendar.current
-        
-        let foodsForDay = foodHistory.filter {
-            calendar.isDate($0.timestamp, inSameDayAs: date)
-        }
-        
-        let total = sumNutrient(foodsForDay, nutrient: "calories")
-        
-        let lowerBound = calorieGoal * 0.9
-        let upperBound = calorieGoal * 1.1
-        
-        return total >= lowerBound && total <= upperBound
-    }
-
-    var currentNutritionStreak: Int {
-        var streak = 0
-        let calendar = Calendar.current
-        var currentDate = Date()
-        
-        while didMeetCalorieGoal(on: currentDate) {
-            streak += 1
-            
-            guard let previous = calendar.date(byAdding: .day, value: -1, to: currentDate) else { break }
-            currentDate = previous
-        }
-        
-        return streak
-    }
-    
         // increments nutrition streak if user hits all their targets for the day
         var allMacrosStreak: Int {
             var streak = 0
