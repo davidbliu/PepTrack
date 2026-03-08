@@ -104,54 +104,18 @@ struct ManageCustomView: View {
     var customFoodsTab: some View {
         Group {
             if nutritionData.customFoods.isEmpty {
-                VStack(spacing: 20) {
-                    Image(systemName: "fork.knife")
-                        .font(.system(size: 60))
-                        .foregroundColor(.gray)
-                    Text("No custom foods yet")
-                        .font(.title3)
-                        .foregroundColor(.secondary)
-                    Text("Tap the + button to add your first custom food")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal)
-                }
-                .frame(maxHeight: .infinity)
+                emptyState(
+                    icon: "fork.knife",
+                    title: "No custom foods yet",
+                    message: "Tap the + button to add your first custom food"
+                )
             } else {
                 List {
                     ForEach(nutritionData.customFoods) { food in
                         Button {
                             selectedCustomFood = food
                         } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(food.name)
-                                        .font(.headline)
-                                        .foregroundColor(.primary)
-                                    
-                                    HStack(spacing: 12) {
-                                        Label("\(Int(food.calories))", systemImage: "flame.fill")
-                                            .font(.caption)
-                                            .foregroundColor(.orange)
-                                        Label("\(Int(food.protein))g", systemImage: "p.circle.fill")
-                                            .font(.caption)
-                                            .foregroundColor(.green)
-                                        Label("\(Int(food.carbs))g", systemImage: "c.circle.fill")
-                                            .font(.caption)
-                                            .foregroundColor(.blue)
-                                        Label("\(Int(food.fat))g", systemImage: "f.circle.fill")
-                                            .font(.caption)
-                                            .foregroundColor(.yellow)
-                                    }
-                                }
-                                
-                                Spacer()
-                                
-                                Image(systemName: "chevron.right")
-                                    .foregroundColor(.gray)
-                                    .font(.caption)
-                            }
+                            customFoodRow(food: food)
                         }
                     }
                 }
@@ -162,20 +126,11 @@ struct ManageCustomView: View {
     var mealsTab: some View {
         Group {
             if nutritionData.meals.isEmpty {
-                VStack(spacing: 20) {
-                    Image(systemName: "fork.knife.circle")
-                        .font(.system(size: 60))
-                        .foregroundColor(.gray)
-                    Text("No saved meals yet")
-                        .font(.title3)
-                        .foregroundColor(.secondary)
-                    Text("Tap the + button to create your first meal")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal)
-                }
-                .frame(maxHeight: .infinity)
+                emptyState(
+                    icon: "fork.knife.circle",
+                    title: "No saved meals yet",
+                    message: "Tap the + button to create your first meal"
+                )
             } else {
                 List {
                     ForEach(nutritionData.meals) { meal in
@@ -216,4 +171,22 @@ struct ManageCustomView: View {
             }
         }
     }
+}
+
+// Reusable empty state view for both tabs
+func emptyState(icon: String, title: String, message: String) -> some View {
+    VStack(spacing: 20) {
+        Image(systemName: icon)
+            .font(.system(size: 60))
+            .foregroundColor(.gray)
+        Text(title)
+            .font(.title3)
+            .foregroundColor(.secondary)
+        Text(message)
+            .font(.subheadline)
+            .foregroundColor(.secondary)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal)
+    }
+    .frame(maxHeight: .infinity)
 }

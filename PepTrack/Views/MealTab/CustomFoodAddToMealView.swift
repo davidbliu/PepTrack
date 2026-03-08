@@ -65,20 +65,7 @@ struct CustomFoodAddToMealView: View {
                     .cornerRadius(12)
                     
                     // Add to Meal button
-                    Button(action: {
-                        addToMeal()
-                    }) {
-                        HStack {
-                            Image(systemName: "plus.circle.fill")
-                            Text("Add to Meal")
-                        }
-                        .font(.headline)
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding()
-                        .background(Color.blue)
-                        .cornerRadius(10)
-                    }
+                    mealAddButton(action: addToMeal)
                 }
                 .padding()
             }

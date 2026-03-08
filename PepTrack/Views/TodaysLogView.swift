@@ -79,38 +79,18 @@ struct TodaysLogView: View {
                 .font(.headline)
 
             HStack(spacing: 0) {
-                totalPill(label: "Calories", value: nutritionData.calories, unit: "", color: .orange)
+                macroCell(label: "Calories", value: nutritionData.calories, unit: "", color: .orange)
                 Divider().frame(height: 32)
-                totalPill(label: "Protein", value: nutritionData.protein, unit: "g", color: .green)
+                macroCell(label: "Protein", value: nutritionData.protein, unit: "g", color: .green)
                 Divider().frame(height: 32)
-                totalPill(label: "Carbs", value: nutritionData.carbohydrates, unit: "g", color: .blue)
+                macroCell(label: "Carbs", value: nutritionData.carbohydrates, unit: "g", color: .blue)
                 Divider().frame(height: 32)
-                totalPill(label: "Fat", value: nutritionData.fat, unit: "g", color: .yellow)
+                macroCell(label: "Fat", value: nutritionData.fat, unit: "g", color: .yellow)
             }
             .padding(.vertical, 4)
         }
         .padding()
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Color(.separator).opacity(0.2), lineWidth: 1)
-        )
-    }
-
-    private func totalPill(label: String, value: Double, unit: String, color: Color) -> some View {
-        VStack(spacing: 3) {
-            Text("\(Int(value))\(unit)")
-                .font(.system(size: 13, weight: .bold, design: .rounded))
-                .foregroundStyle(color)
-                .monospacedDigit()
-                .minimumScaleFactor(0.7)
-                .lineLimit(1)
-            Text(label)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity)
+        .cardStyle()
     }
 
     private var foodsCard: some View {
@@ -133,12 +113,7 @@ struct TodaysLogView: View {
 
             Spacer(minLength: 4)
         }
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Color(.separator).opacity(0.2), lineWidth: 1)
-        )
+        .cardStyle()
     }
 
     private func foodRow(_ loggedFood: LoggedFood) -> some View {
@@ -187,5 +162,33 @@ struct TodaysLogView: View {
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
         }
+    }
+}
+
+func macroCell(label: String, value: Double, unit: String, color: Color) -> some View {
+    VStack(spacing: 3) {
+        Text("\(Int(value))\(unit)")
+            .font(.system(size: 13, weight: .bold, design: .rounded))
+            .foregroundStyle(color)
+            .monospacedDigit()
+            .minimumScaleFactor(0.7)
+            .lineLimit(1)
+        Text(label)
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+    }
+    .frame(maxWidth: .infinity)
+}
+
+// Reusable card style for consistent appearance across the app
+private extension View {
+    func cardStyle() -> some View {
+        self
+            .background(Color(.secondarySystemGroupedBackground))
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(Color(.separator).opacity(0.2), lineWidth: 1)
+            )
     }
 }

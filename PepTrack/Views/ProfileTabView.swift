@@ -149,13 +149,13 @@ struct ProfileTabView: View {
     private var macroTargetsSection: some View {
         Section("Macro Targets") {
             HStack(spacing: 0) {
-                macroTargetCell(label: "Calories", value: nutritionData.calorieGoal, unit: "", color: .orange)
+                macroCell(label: "Calories", value: nutritionData.calorieGoal, unit: "", color: .orange)
                 Divider().frame(height: 40)
-                macroTargetCell(label: "Protein", value: nutritionData.proteinGoal, unit: "g", color: .green)
+                macroCell(label: "Protein", value: nutritionData.proteinGoal, unit: "g", color: .green)
                 Divider().frame(height: 40)
-                macroTargetCell(label: "Carbs", value: nutritionData.carbGoal, unit: "g", color: .blue)
+                macroCell(label: "Carbs", value: nutritionData.carbGoal, unit: "g", color: .blue)
                 Divider().frame(height: 40)
-                macroTargetCell(label: "Fat", value: nutritionData.fatGoal, unit: "g", color: .yellow)
+                macroCell(label: "Fat", value: nutritionData.fatGoal, unit: "g", color: .yellow)
             }
             .padding(.vertical, 4)
 
@@ -241,21 +241,6 @@ struct ProfileTabView: View {
                 Label("Sign Out", systemImage: "rectangle.portrait.and.arrow.right")
             }
         }
-    }
-
-    private func macroTargetCell(label: String, value: Double, unit: String, color: Color) -> some View {
-        VStack(spacing: 3) {
-            Text("\(Int(value))\(unit)")
-                .font(.system(size: 13, weight: .bold, design: .rounded))
-                .foregroundStyle(color)
-                .monospacedDigit()
-                .minimumScaleFactor(0.7)
-                .lineLimit(1)
-            Text(label)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity)
     }
 
     private func todayKey() -> String {

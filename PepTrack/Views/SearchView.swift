@@ -214,34 +214,7 @@ struct SearchView: View {
                     Button {
                         selectedCustomFood = food
                     } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(food.name)
-                                    .font(.headline)
-                                    .foregroundColor(.primary)
-                                
-                                HStack(spacing: 12) {
-                                    Label("\(Int(food.calories))", systemImage: "flame.fill")
-                                        .font(.caption)
-                                        .foregroundColor(.orange)
-                                    Label("\(Int(food.protein))g", systemImage: "p.circle.fill")
-                                        .font(.caption)
-                                        .foregroundColor(.green)
-                                    Label("\(Int(food.carbs))g", systemImage: "c.circle.fill")
-                                        .font(.caption)
-                                        .foregroundColor(.blue)
-                                    Label("\(Int(food.fat))g", systemImage: "f.circle.fill")
-                                        .font(.caption)
-                                        .foregroundColor(.yellow)
-                                }
-                            }
-                            
-                            Spacer()
-                            
-                            Image(systemName: "chevron.right")
-                                .foregroundColor(.gray)
-                                .font(.caption)
-                        }
+                        customFoodRow(food: food)
                     }
                 }
             }
@@ -291,53 +264,38 @@ struct SearchView: View {
     }
 
     private func relogFood(_ food: Food) {
-        guard let nutrients = food.foodNutrients else { return }
-        
-        let uniqueNutrients = Dictionary(grouping: nutrients, by: { $0.name ?? "Unknown" })
-            .compactMap { $0.value.first }
-        
-        var caloriesAdded = false
-        var carbsAdded = false
-        var fatAdded = false
-        var proteinAdded = false
-        
-        for nutrient in uniqueNutrients {
-            guard let amount = nutrient.amount,
-                  let name = nutrient.name?.lowercased() else { continue }
-            
-            let unit = nutrient.unitName?.uppercased() ?? ""
-            
-            if !caloriesAdded && (name.contains("energy") || name.contains("calories")) {
-                if unit.contains("KJ") {
-                    nutritionData.calories += amount / 4.184
-                } else {
-                    nutritionData.calories += amount
-                }
-                caloriesAdded = true
-            } else if !carbsAdded && name.contains("carbohydrate") {
-                if unit.contains("MG") {
-                    nutritionData.carbohydrates += amount / 1000.0
-                } else {
-                    nutritionData.carbohydrates += amount
-                }
-                carbsAdded = true
-            } else if !fatAdded && (name.contains("total lipid") || name.contains("fat")) {
-                if unit.contains("MG") {
-                    nutritionData.fat += amount / 1000.0
-                } else {
-                    nutritionData.fat += amount
-                }
-                fatAdded = true
-            } else if !proteinAdded && name.contains("protein") {
-                if unit.contains("MG") {
-                    nutritionData.protein += amount / 1000.0
-                } else {
-                    nutritionData.protein += amount
-                }
-                proteinAdded = true
+        applyNutrients(from: food, to: nutritionData)
+    }
+}
+
+//function
+func customFoodRow(food: CustomFood) -> some View {
+    HStack {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(food.name)
+                .font(.headline)
+                .foregroundColor(.primary)
+
+            HStack(spacing: 12) {
+                Label("\(Int(food.calories))", systemImage: "flame.fill")
+                    .font(.caption)
+                    .foregroundColor(.orange)
+                Label("\(Int(food.protein))g", systemImage: "p.circle.fill")
+                    .font(.caption)
+                    .foregroundColor(.green)
+                Label("\(Int(food.carbs))g", systemImage: "c.circle.fill")
+                    .font(.caption)
+                    .foregroundColor(.blue)
+                Label("\(Int(food.fat))g", systemImage: "f.circle.fill")
+                    .font(.caption)
+                    .foregroundColor(.yellow)
             }
         }
 
-        nutritionData.addToHistory(food: food)
+        Spacer()
+
+        Image(systemName: "chevron.right")
+            .foregroundColor(.gray)
+            .font(.caption)
     }
 }

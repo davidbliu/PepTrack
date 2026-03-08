@@ -18,65 +18,22 @@ struct CreateMealView: View {
     
     // Calories servings adjusted for potential changes in the API / unit conversion
     var totalCalories: Double {
-        selectedFoods.reduce(0) { total, item in
-            let uniqueNutrients = Dictionary(grouping: item.food.foodNutrients ?? [], by: { $0.name ?? "Unknown" })
-                .compactMap { $0.value.first }
-            let calNutrient = uniqueNutrients.first(where: {
-                $0.name?.lowercased().contains("energy") ?? false ||
-                $0.name?.lowercased().contains("calories") ?? false
-            })
-            if let amount = calNutrient?.amount {
-                let unit = calNutrient?.unitName?.uppercased() ?? ""
-                let baseCalories = unit.contains("KJ") ? amount / 4.184 : amount
-                return total + (baseCalories * item.servings)
-            }
-            return total
-        }
+        totalNutrient(matchingAnyOf: ["energy", "calories"], convertToBaseUnit: normalizeEnergy)
     }
     
     // Protein servings adjusted for potential changes in the API / unit conversion
     var totalProtein: Double {
-        selectedFoods.reduce(0) { total, item in
-            let uniqueNutrients = Dictionary(grouping: item.food.foodNutrients ?? [], by: { $0.name ?? "Unknown" })
-                .compactMap { $0.value.first }
-            let nutrient = uniqueNutrients.first(where: { $0.name?.lowercased().contains("protein") ?? false })
-            if let amount = nutrient?.amount {
-                let unit = nutrient?.unitName?.uppercased() ?? ""
-                let baseAmount = unit.contains("MG") ? amount / 1000.0 : amount
-                return total + (baseAmount * item.servings)
-            }
-            return total
-        }
+        totalNutrient(matchingAnyOf: ["protein"], convertToBaseUnit: normalizeMassInGrams)
     }
     
     // Carbs servings adjusted for potential changes in the API / unit conversion
     var totalCarbs: Double {
-        selectedFoods.reduce(0) { total, item in
-            let uniqueNutrients = Dictionary(grouping: item.food.foodNutrients ?? [], by: { $0.name ?? "Unknown" })
-                .compactMap { $0.value.first }
-            let nutrient = uniqueNutrients.first(where: { $0.name?.lowercased().contains("carbohydrate") ?? false })
-            if let amount = nutrient?.amount {
-                let unit = nutrient?.unitName?.uppercased() ?? ""
-                let baseAmount = unit.contains("MG") ? amount / 1000.0 : amount
-                return total + (baseAmount * item.servings)
-            }
-            return total
-        }
+        totalNutrient(matchingAnyOf: ["carbohydrate"], convertToBaseUnit: normalizeMassInGrams)
     }
     
     // Fat servings adjusted for potential changes in the API / unit conversion
     var totalFat: Double {
-        selectedFoods.reduce(0) { total, item in
-            let uniqueNutrients = Dictionary(grouping: item.food.foodNutrients ?? [], by: { $0.name ?? "Unknown" })
-                .compactMap { $0.value.first }
-            let nutrient = uniqueNutrients.first(where: { $0.name?.lowercased().contains("total lipid") ?? false })
-            if let amount = nutrient?.amount {
-                let unit = nutrient?.unitName?.uppercased() ?? ""
-                let baseAmount = unit.contains("MG") ? amount / 1000.0 : amount
-                return total + (baseAmount * item.servings)
-            }
-            return total
-        }
+        totalNutrient(matchingAnyOf: ["total lipid"], convertToBaseUnit: normalizeMassInGrams)
     }
     
     var body: some View {
@@ -105,25 +62,17 @@ struct CreateMealView: View {
                         }
                     }
                     .padding()
-                    .background(Color(".systemGray6"))
+                    .background(Color(.systemGray6))
                     .cornerRadius(12)
                     .padding(.horizontal)
                 }
                 
                 // Add Food Button
-                Button(action: {
+                MealActionButton(
+                    title: "Add Food to Meal",
+                    systemImage: "plus.circle.fill"
+                ) {
                     showingFoodSearch = true
-                }) {
-                    HStack {
-                        Image(systemName: "plus.circle.fill")
-                        Text("Add Food to Meal")
-                    }
-                    .font(.headline)
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding()
-                    .background(Color.blue)
-                    .cornerRadius(10)
                 }
                 .padding(.horizontal)
                 
@@ -181,20 +130,12 @@ struct CreateMealView: View {
                 
                 // Save Meal Button
                 if !selectedFoods.isEmpty && !mealName.isEmpty {
-                    Button(action: {
-                        saveMeal()
-                    }) {
-                        HStack {
-                            Image(systemName: "checkmark.circle.fill")
-                            Text("Save Meal")
-                        }
-                        .font(.headline)
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding()
-                        .background(Color.green)
-                        .cornerRadius(10)
-                    }
+                    MealActionButton(
+                        title: "Save Meal",
+                        systemImage: "checkmark.circle.fill",
+                        backgroundColor: .green,
+                        action: saveMeal
+                    )
                     .padding(.horizontal)
                 }
                 
@@ -221,5 +162,39 @@ struct CreateMealView: View {
         let meal = Meal(name: mealName, foodsWithServings: selectedFoods)
         nutritionData.addMeal(meal)
         showingSaveAlert = true
+    }
+
+    private func totalNutrient(
+        matchingAnyOf keywords: [String],
+        convertToBaseUnit: (Double, String) -> Double
+    ) -> Double {
+        selectedFoods.reduce(0) { total, item in
+            guard let nutrient = firstMatchingNutrient(in: item.food, keywords: keywords),
+                  let amount = nutrient.amount
+            else {
+                return total
+            }
+
+            let normalizedAmount = convertToBaseUnit(amount, nutrient.unitName?.uppercased() ?? "")
+            return total + (normalizedAmount * item.servings)
+        }
+    }
+
+    private func firstMatchingNutrient(in food: Food, keywords: [String]) -> Nutrient? {
+        let uniqueNutrients = Dictionary(grouping: food.foodNutrients ?? [], by: { $0.name ?? "Unknown" })
+            .compactMap { $0.value.first }
+
+        return uniqueNutrients.first { nutrient in
+            let nutrientName = nutrient.name?.lowercased() ?? ""
+            return keywords.contains { nutrientName.contains($0) }
+        }
+    }
+
+    private func normalizeEnergy(_ amount: Double, unit: String) -> Double {
+        unit.contains("KJ") ? amount / 4.184 : amount
+    }
+
+    private func normalizeMassInGrams(_ amount: Double, unit: String) -> Double {
+        unit.contains("MG") ? amount / 1000.0 : amount
     }
 }

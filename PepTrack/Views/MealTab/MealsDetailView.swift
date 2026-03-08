@@ -162,55 +162,59 @@ struct MealDetailView: View {
     }
     
     private func logFood(_ food: Food, servings: Double) {
-        guard let nutrients = food.foodNutrients else { return }
-        
-        let uniqueNutrients = Dictionary(grouping: nutrients, by: { $0.name ?? "Unknown" })
-            .compactMap { $0.value.first }
-        
-        var caloriesAdded = false
-        var carbsAdded = false
-        var fatAdded = false
-        var proteinAdded = false
-        
-        for nutrient in uniqueNutrients {
-            guard let amount = nutrient.amount,
-                  let name = nutrient.name?.lowercased() else { continue }
-            
-            let unit = nutrient.unitName?.uppercased() ?? ""
-            
-            if !caloriesAdded && (name.contains("energy") || name.contains("calories")) {
-                if unit.contains("KJ") {
-                    nutritionData.calories += (amount / 4.184) * servings
-                } else {
-                    nutritionData.calories += amount * servings
-                }
-                caloriesAdded = true
-            } else if !carbsAdded && name.contains("carbohydrate") {
-                if unit.contains("MG") {
-                    nutritionData.carbohydrates += (amount / 1000.0) * servings
-                } else {
-                    nutritionData.carbohydrates += amount * servings
-                }
-                carbsAdded = true
-            } else if !fatAdded && (name.contains("total lipid") || name.contains("fat")) {
-                if unit.contains("MG") {
-                    nutritionData.fat += (amount / 1000.0) * servings
-                } else {
-                    nutritionData.fat += amount * servings
-                }
-                fatAdded = true
-            } else if !proteinAdded && name.contains("protein") {
-                if unit.contains("MG") {
-                    nutritionData.protein += (amount / 1000.0) * servings
-                } else {
-                    nutritionData.protein += amount * servings
-                }
-                proteinAdded = true
-            }
-        }
-        
-        nutritionData.addToHistory(food: food)
+        applyNutrients(from: food, to: nutritionData, servings: servings)
     }
+}
+
+func applyNutrients(from food: Food, to nutritionData: NutritionData, servings: Double = 1.0) {
+    guard let nutrients = food.foodNutrients else { return }
+
+    let uniqueNutrients = Dictionary(grouping: nutrients, by: { $0.name ?? "Unknown" })
+        .compactMap { $0.value.first }
+
+    var caloriesAdded = false
+    var carbsAdded = false
+    var fatAdded = false
+    var proteinAdded = false
+
+    for nutrient in uniqueNutrients {
+        guard let amount = nutrient.amount,
+              let name = nutrient.name?.lowercased() else { continue }
+
+        let unit = nutrient.unitName?.uppercased() ?? ""
+
+        if !caloriesAdded && (name.contains("energy") || name.contains("calories")) {
+            if unit.contains("KJ") {
+                nutritionData.calories += (amount / 4.184) * servings
+            } else {
+                nutritionData.calories += amount * servings
+            }
+            caloriesAdded = true
+        } else if !carbsAdded && name.contains("carbohydrate") {
+            if unit.contains("MG") {
+                nutritionData.carbohydrates += (amount / 1000.0) * servings
+            } else {
+                nutritionData.carbohydrates += amount * servings
+            }
+            carbsAdded = true
+        } else if !fatAdded && (name.contains("total lipid") || name.contains("fat")) {
+            if unit.contains("MG") {
+                nutritionData.fat += (amount / 1000.0) * servings
+            } else {
+                nutritionData.fat += amount * servings
+            }
+            fatAdded = true
+        } else if !proteinAdded && name.contains("protein") {
+            if unit.contains("MG") {
+                nutritionData.protein += (amount / 1000.0) * servings
+            } else {
+                nutritionData.protein += amount * servings
+            }
+            proteinAdded = true
+        }
+    }
+
+    nutritionData.addToHistory(food: food)
 }
 
 // Edit Meal View

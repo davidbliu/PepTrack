@@ -48,20 +48,7 @@ struct FoodDetailViewForMeal: View {
                     .padding(.horizontal)
                     
                     // Add to Meal button
-                    Button(action: {
-                        addToMeal()
-                    }) {
-                        HStack {
-                            Image(systemName: "plus.circle.fill")
-                            Text("Add to Meal")
-                        }
-                        .font(.headline)
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding()
-                        .background(Color.blue)
-                        .cornerRadius(10)
-                    }
+                    mealAddButton(action: addToMeal)
                     .padding(.top, 16)
                     
                     if let nutrients = food.foodNutrients, !nutrients.isEmpty {
@@ -167,5 +154,21 @@ struct FoodDetailViewForMeal: View {
         let foodWithServings = FoodWithServings(food: food, servings: servingAmount)
         selectedFoods.append(foodWithServings)
         dismiss()
+    }
+}
+
+// Reusable button for adding food to meal
+func mealAddButton(action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+        HStack {
+            Image(systemName: "plus.circle.fill")
+            Text("Add to Meal")
+        }
+        .font(.headline)
+        .foregroundColor(.white)
+        .frame(maxWidth: .infinity)
+        .padding()
+        .background(Color.blue)
+        .cornerRadius(10)
     }
 }

@@ -120,12 +120,7 @@ struct LogInView: View {
                         Button {
                             showSignUp = true
                         } label: {
-                            HStack {
-                                Text("Don't have an account?")
-                                Text("Sign Up")
-                                    .fontWeight(.bold)
-                            }
-                            .font(.system(size: 14))
+                            authLinkText("Don't have an account?", "Sign Up")
                         }
                     }
                     .padding(18)
@@ -140,6 +135,17 @@ struct LogInView: View {
             }
         }
     }
+}
+
+// function to tell users to sign up or sign in
+func authLinkText(_ prompt: String, _ action: String, promptSecondary: Bool = false) -> some View {
+    HStack(spacing: 6) {
+        Text(prompt)
+            .foregroundStyle(promptSecondary ? .secondary : .primary)
+        Text(action)
+            .fontWeight(.bold)
+    }
+    .font(.system(size: 14))
 }
 
 private extension LogInView {

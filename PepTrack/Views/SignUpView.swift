@@ -116,13 +116,7 @@ struct SignUpView: View {
                             Button {
                                 showSignUp = false
                             } label: {
-                                HStack(spacing: 6) {
-                                    Text("Already have an account?")
-                                        .foregroundStyle(.secondary)
-                                    Text("Sign In")
-                                        .fontWeight(.bold)
-                                }
-                                .font(.system(size: 14))
+                                authLinkText("Already have an account?", "Sign In", promptSecondary: true)
                             }
                             .padding(.top, 6)
                         }
