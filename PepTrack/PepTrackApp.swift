@@ -12,6 +12,7 @@ import SwiftUI
 struct PepTrackApp: App {
     @StateObject private var nutritionData = NutritionData()
     @StateObject var viewModel = AuthViewModel()
+    @StateObject private var xpManager = XPManager()
 
     init() {
         FirebaseApp.configure()
@@ -19,11 +20,10 @@ struct PepTrackApp: App {
 
     var body: some Scene {
         WindowGroup {
-            // ProgressPage(nutritionData: nutritionData)
-            // ProgressLineGraphs(nutritionData: nutritionData)
             ContentView()
                 .environmentObject(nutritionData)
                 .environmentObject(viewModel)
+                .environmentObject(xpManager)
         }
     }
 }

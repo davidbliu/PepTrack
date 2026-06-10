@@ -18,9 +18,10 @@ enum MetricPreference: String, CaseIterable, Codable, Hashable {
     case protein = "Protein"
     case carbs = "Carbs"
     case fat = "Fat"
+    case hydration = "Hydration"
 
     static var allCases: [MetricPreference] {
-        [.calories, .protein, .carbs, .fat]
+        [.calories, .protein, .carbs, .fat, .hydration]
     }
 }
 

@@ -161,7 +161,11 @@ struct SearchView: View {
                                 Spacer()
 
                                 Button(action: {
-                                    relogFood(loggedFood.food)
+                                    if isForMeal {
+                                        selectedFood = loggedFood.food
+                                    } else {
+                                        relogFood(loggedFood.food)
+                                    }
                                 }) {
                                     Image(systemName: "plus.circle.fill")
                                         .font(.title2)

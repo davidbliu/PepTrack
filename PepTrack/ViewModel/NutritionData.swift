@@ -105,6 +105,13 @@ class NutritionData: ObservableObject {
     @Published private(set) var hasCustomGoalTargets: Bool = false
     @Published var shouldPromptForNewGoal: Bool = false
 
+    // Water tracking
+    @Published var waterOz: Double = 0
+    @Published var waterGoal: Double = 64
+
+    // Past daily totals for accurate Week/Month graphs
+    @Published var pastTotals: [String: PastDayTotals] = [:]
+
     private var cancellables = Set<AnyCancellable>()
     private var authListenerHandle: AuthStateDidChangeListenerHandle?
 
@@ -129,6 +136,16 @@ class NutritionData: ObservableObject {
                 Task {
                     await self.saveDailyTotalsForToday()
                 }
+            }
+            .store(in: &cancellables)
+
+        $waterOz
+            .dropFirst()
+            .debounce(for: .milliseconds(300), scheduler: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                guard suppressAutosave == false else { return }
+                Task { await self.saveDailyTotalsForToday() }
             }
             .store(in: &cancellables)
 
@@ -157,6 +174,9 @@ class NutritionData: ObservableObject {
                         self.hasCustomGoalTargets = false
 
                         self.shouldPromptForNewGoal = false
+                        self.waterOz = 0
+                        self.waterGoal = 64
+                        self.pastTotals = [:]
 
                         self.suppressAutosave = false
                     }
@@ -166,9 +186,11 @@ class NutritionData: ObservableObject {
                     await self.loadGoalTargetsForCurrentUser()
                     await self.loadCustomFoodsForCurrentUser()
                     await self.loadMealsForCurrentUser()
+                    await self.loadPastDailyTotals()
 
                     await MainActor.run {
                         self.evaluateGoalAchievementPromptFromOnboardingCache()
+                        self.updateLongestStreaksIfNeeded()
                     }
                 }
             }
@@ -264,6 +286,7 @@ class NutritionData: ObservableObject {
             "proteinGoal": proteinGoal,
             "carbGoal": carbGoal,
             "fatGoal": fatGoal,
+            "waterGoal": waterGoal,
         ]
 
         UserDefaults.standard.set(payload, forKey: goalsDefaultsKey(for: uid))
@@ -296,6 +319,7 @@ class NutritionData: ObservableObject {
         if let pro { proteinGoal = pro }
         if let carb { carbGoal = carb }
         if let fat { fatGoal = fat }
+        if let wg = readDouble("waterGoal") { waterGoal = wg }
 
         hasCustomGoalTargets = true
         return true
@@ -326,12 +350,14 @@ class NutritionData: ObservableObject {
                 let pro = readDouble(data, "proteinGoal")
                 let carb = readDouble(data, "carbGoal")
                 let fat = readDouble(data, "fatGoal")
+                let wg = readDouble(data, "waterGoal")
 
                 await MainActor.run {
                     if let cal { self.calorieGoal = cal }
                     if let pro { self.proteinGoal = pro }
                     if let carb { self.carbGoal = carb }
                     if let fat { self.fatGoal = fat }
+                    if let wg { self.waterGoal = wg }
 
                     if cal != nil || pro != nil || carb != nil || fat != nil {
                         self.hasCustomGoalTargets = true
@@ -365,6 +391,7 @@ class NutritionData: ObservableObject {
             "proteinGoal": proteinGoal,
             "carbGoal": carbGoal,
             "fatGoal": fatGoal,
+            "waterGoal": waterGoal,
             "updatedAt": Timestamp(date: Date()),
         ]
 
@@ -380,7 +407,9 @@ class NutritionData: ObservableObject {
         }
     }
 
-    /// help debug, will remove later
+    /// Resets today's macro totals to zero and removes today's food log entries
+    /// from both in-memory history and Firestore, so progress graphs and streaks
+    /// reflect the state as if no food was logged today. Previous days are untouched.
     func resetTodayTotals(saveToFirestore: Bool = true) {
         suppressAutosave = true
 
@@ -391,8 +420,35 @@ class NutritionData: ObservableObject {
 
         suppressAutosave = false
 
+        // Pull out today's entries before removing them so we can delete from Firestore
+        let calendar = Calendar.current
+        let todayEntries = foodHistory.filter { calendar.isDateInToday($0.timestamp) }
+
+        // Remove today's entries from the in-memory array (keeps previous days intact)
+        foodHistory.removeAll { calendar.isDateInToday($0.timestamp) }
+
         if saveToFirestore {
-            Task { await saveDailyTotalsForToday() }
+            Task {
+                await saveDailyTotalsForToday()
+                for entry in todayEntries {
+                    await deleteFoodHistoryEntry(entry)
+                }
+            }
+        }
+    }
+
+    private func deleteFoodHistoryEntry(_ loggedFood: LoggedFood) async {
+        guard let uid = Auth.auth().currentUser?.uid else { return }
+
+        do {
+            try await Firestore.firestore()
+                .collection("users")
+                .document(uid)
+                .collection("foodHistory")
+                .document(loggedFood.id.uuidString)
+                .delete()
+        } catch {
+            print("DEBUG: Failed to delete food history entry with error \(error.localizedDescription)")
         }
     }
 
@@ -503,6 +559,12 @@ class NutritionData: ObservableObject {
             let carbs = data["carbohydrates"] as? Double ?? 0.0
             let fat = data["fat"] as? Double ?? 0.0
             let protein = data["protein"] as? Double ?? 0.0
+            let water: Double = {
+                if let v = data["waterOz"] as? Double { return v }
+                if let v = data["waterOz"] as? Int { return Double(v) }
+                if let g = data["waterGlasses"] as? Int { return Double(g) * 8 }
+                return 0
+            }()
 
             await MainActor.run {
                 self.suppressAutosave = true
@@ -510,6 +572,7 @@ class NutritionData: ObservableObject {
                 self.carbohydrates = carbs
                 self.fat = fat
                 self.protein = protein
+                self.waterOz = water
                 self.suppressAutosave = false
             }
         } catch {
@@ -548,6 +611,7 @@ class NutritionData: ObservableObject {
             "carbohydrates": carbohydrates,
             "fat": fat,
             "protein": protein,
+            "waterOz": waterOz,
             "updatedAt": Timestamp(date: Date()),
         ]
 
@@ -724,9 +788,128 @@ class NutritionData: ObservableObject {
         customFoods.removeAll { $0.id == customFood.id }
         Task { await deleteCustomFoodFromFirestore(customFood) }
     }
+
+    // MARK: - Water Tracking
+
+    func addWater(oz: Double) {
+        waterOz = max(0, waterOz + oz)
+    }
+
+    func removeWater(oz: Double) {
+        waterOz = max(0, waterOz - oz)
+    }
+
+    func setWater(oz: Double) {
+        waterOz = max(0, oz)
+    }
+
+    // MARK: - Streak Records
+
+    private func longestLoggingStreakKey(for uid: String) -> String {
+        "PepTrack.LongestLoggingStreak.\(uid)"
+    }
+
+    private func longestNutritionStreakKey(for uid: String) -> String {
+        "PepTrack.LongestNutritionStreak.\(uid)"
+    }
+
+    var longestLoggingStreak: Int {
+        guard let uid = Auth.auth().currentUser?.uid else { return 0 }
+        return UserDefaults.standard.integer(forKey: longestLoggingStreakKey(for: uid))
+    }
+
+    var longestNutritionStreak: Int {
+        guard let uid = Auth.auth().currentUser?.uid else { return 0 }
+        return UserDefaults.standard.integer(forKey: longestNutritionStreakKey(for: uid))
+    }
+
+    func updateLongestStreaksIfNeeded() {
+        guard let uid = Auth.auth().currentUser?.uid else { return }
+        let current = currentLoggingStreak
+        if current > longestLoggingStreak {
+            UserDefaults.standard.set(current, forKey: longestLoggingStreakKey(for: uid))
+        }
+        let nutrition = allMacrosStreak
+        if nutrition > longestNutritionStreak {
+            UserDefaults.standard.set(nutrition, forKey: longestNutritionStreakKey(for: uid))
+        }
+    }
+
+    // MARK: - Past Daily Totals (for accurate Week/Month graphs)
+
+    func loadPastDailyTotals() async {
+        guard let uid = Auth.auth().currentUser?.uid else { return }
+
+        let calendar = Calendar.current
+        let today = Date()
+        var dateKeys: [String] = []
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd"
+
+        // Load last 90 days
+        for i in 1...90 {
+            if let date = calendar.date(byAdding: .day, value: -i, to: today) {
+                dateKeys.append(formatter.string(from: date))
+            }
+        }
+
+        // Batch into chunks of 30 (Firestore whereIn limit)
+        let chunks = stride(from: 0, to: dateKeys.count, by: 30).map {
+            Array(dateKeys[$0..<min($0 + 30, dateKeys.count)])
+        }
+
+        var totals: [String: PastDayTotals] = [:]
+
+        for chunk in chunks {
+            guard !chunk.isEmpty else { continue }
+            do {
+                let snapshot = try await Firestore.firestore()
+                    .collection("users")
+                    .document(uid)
+                    .collection("dailyTotals")
+                    .whereField(FieldPath.documentID(), in: chunk)
+                    .getDocuments()
+
+                for doc in snapshot.documents {
+                    let data = doc.data()
+                    let key = doc.documentID
+
+                    func readDouble(_ k: String) -> Double {
+                        if let v = data[k] as? Double { return v }
+                        if let v = data[k] as? Int { return Double(v) }
+                        return 0
+                    }
+
+                    totals[key] = PastDayTotals(
+                        calories: readDouble("calories"),
+                        protein: readDouble("protein"),
+                        carbohydrates: readDouble("carbohydrates"),
+                        fat: readDouble("fat"),
+                        waterOz: readDouble("waterOz")
+                    )
+                }
+            } catch {
+                print("DEBUG: Failed to load past daily totals chunk: \(error.localizedDescription)")
+            }
+        }
+
+        await MainActor.run {
+            self.pastTotals = totals
+        }
+    }
 }
 
-private extension LoggedFood {
+// MARK: - PastDayTotals
+
+struct PastDayTotals {
+    let calories: Double
+    let protein: Double
+    let carbohydrates: Double
+    let fat: Double
+    let waterOz: Double
+}
+
+extension LoggedFood {
     init(id: UUID, food: Food, timestamp: Date) {
         self.id = id
         self.food = food

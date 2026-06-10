@@ -11,8 +11,33 @@ import SwiftUI
 struct DashboardView: View {
     @EnvironmentObject var nutritionData: NutritionData
     @EnvironmentObject var viewModel: AuthViewModel
+    @EnvironmentObject var xpManager: XPManager
 
-    private enum ActiveSheet: Identifiable {
+    // External bindings from MainAppView center button
+    @Binding var externalShowSearch: Bool
+    @Binding var externalShowWater: Bool
+    @Binding var externalShowManageCustom: Bool
+    @Binding var externalShowTodaysLog: Bool
+    @Binding var externalShowProgress: Bool
+    @Binding var externalShowHistory: Bool
+
+    init(
+        externalShowSearch: Binding<Bool> = .constant(false),
+        externalShowWater: Binding<Bool> = .constant(false),
+        externalShowManageCustom: Binding<Bool> = .constant(false),
+        externalShowTodaysLog: Binding<Bool> = .constant(false),
+        externalShowProgress: Binding<Bool> = .constant(false),
+        externalShowHistory: Binding<Bool> = .constant(false)
+    ) {
+        self._externalShowSearch = externalShowSearch
+        self._externalShowWater = externalShowWater
+        self._externalShowManageCustom = externalShowManageCustom
+        self._externalShowTodaysLog = externalShowTodaysLog
+        self._externalShowProgress = externalShowProgress
+        self._externalShowHistory = externalShowHistory
+    }
+
+    enum ActiveSheet: Identifiable {
         case enterMeal
         case changeGoals
         case updateWeight
@@ -26,7 +51,7 @@ struct DashboardView: View {
     @State private var showBigCelebration: Bool = false
     @State private var pendingBigCelebration: Bool = false
 
-    private enum Popup: Equatable {
+    enum Popup: Equatable {
         case none
         case weightGoal
         case macroSingle(title: String, message: String, button: String)
@@ -41,8 +66,12 @@ struct DashboardView: View {
     @State private var lastProtein: Double = 0
     @State private var lastCarbs: Double = 0
     @State private var lastFat: Double = 0
+    @State private var lastWaterOz: Double = 0
 
     @State private var pulsingMetricIds: Set<String> = []
+    @State private var xpBurstAmount: Int = 0
+    @State private var showXPBurst: Bool = false
+    @State private var showLevelUpOverlay: Bool = false
 
     // Required for Patrycks Search functionality
     @State private var selectedFood: Food?
@@ -51,6 +80,9 @@ struct DashboardView: View {
     @State private var showingManageCustom = false
     @State private var showingProgress = false
     @State private var showingTodaysLog = false
+    @State private var showingWaterTracker = false
+    @State private var showingHistory = false
+    @State private var showingMealSuggestions = false
 
     private var uid: String? {
         Auth.auth().currentUser?.uid
@@ -66,6 +98,9 @@ struct DashboardView: View {
             || showingManageCustom
             || showingProgress
             || showingTodaysLog
+            || showingWaterTracker
+            || showingHistory
+            || showingMealSuggestions
             || selectedFood != nil
     }
 
@@ -73,17 +108,74 @@ struct DashboardView: View {
         UserDefaults.standard.string(forKey: onboardingDataKey) ?? ""
     }
 
-    var body: some View {
+    var mainContent: some View {
+        dashboardNavigationStack
+            .modifier(DashboardLifecycleModifier(
+                nutritionData: nutritionData,
+                xpManager: xpManager,
+                lastCalories: $lastCalories,
+                lastProtein: $lastProtein,
+                lastCarbs: $lastCarbs,
+                lastFat: $lastFat,
+                lastWaterOz: $lastWaterOz,
+                showingSearch: $showingSearch,
+                showingWaterTracker: $showingWaterTracker,
+                showingManageCustom: $showingManageCustom,
+                showingTodaysLog: $showingTodaysLog,
+                showingProgress: $showingProgress,
+                showingHistory: $showingHistory,
+                externalShowSearch: $externalShowSearch,
+                externalShowWater: $externalShowWater,
+                externalShowManageCustom: $externalShowManageCustom,
+                externalShowTodaysLog: $externalShowTodaysLog,
+                externalShowProgress: $externalShowProgress,
+                externalShowHistory: $externalShowHistory,
+                xpBurstAmount: $xpBurstAmount,
+                showXPBurst: $showXPBurst,
+                showLevelUpOverlay: $showLevelUpOverlay,
+                shows: shows,
+                resetCelebrationsIfNeeded: resetCelebrationsIfNeeded,
+                presentPopup: presentPopup,
+                checkForMissedMacroCelebrations: checkForMissedMacroCelebrations,
+                handleMetricCrossing: handleMetricCrossing,
+                handleWaterCrossing: handleWaterCrossing
+            ))
+            .modifier(DashboardSheetsModifier(
+                nutritionData: nutritionData,
+                activeSheet: $activeSheet,
+                showingSearch: $showingSearch,
+                selectedFood: $selectedFood,
+                selectedFoods: $selectedFoods,
+                showingManageCustom: $showingManageCustom,
+                showingProgress: $showingProgress,
+                showingTodaysLog: $showingTodaysLog,
+                showingWaterTracker: $showingWaterTracker,
+                showingHistory: $showingHistory,
+                showingMealSuggestions: $showingMealSuggestions,
+                handleReturnedToDashboardFromSheet: handleReturnedToDashboardFromSheet
+            ))
+            .modifier(DashboardAlertModifier(
+                nutritionData: nutritionData,
+                xpManager: xpManager,
+                activePopup: activePopup,
+                showPopup: $showPopup,
+                pendingBigCelebration: $pendingBigCelebration,
+                activeSheet: $activeSheet,
+                popupTitle: popupTitle,
+                popupMessage: popupMessage,
+                dismissPopupAndShowNext: dismissPopupAndShowNext,
+                startBigCelebrationAnimation: startBigCelebrationAnimation
+            ))
+    }
+
+    private var dashboardNavigationStack: some View {
         NavigationStack {
             ZStack {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
                         headerSection
+                        nutritionScoreCard
                         todayCard
-                        goalsSection
-                            .padding(.top, 6)
-                        actionButtons // Patryck's buttons
-                            .padding(.top, 6)
                     }
                     .padding(.horizontal)
                     .padding(.top, 8)
@@ -97,162 +189,16 @@ struct DashboardView: View {
                         .transition(.opacity)
                         .zIndex(10)
                 }
+
+                xpOverlays
             }
         }
-        .task {
-            await nutritionData.loadDailyTotalsForCurrentUser()
-            await nutritionData.loadHistoryForCurrentUser()
+    }
 
-            await MainActor.run {
-                nutritionData.evaluateGoalAchievementPromptFromOnboardingCache()
-            }
+    var body: some View {
+        mainContent
 
-            lastCalories = nutritionData.calories
-            lastProtein = nutritionData.protein
-            lastCarbs = nutritionData.carbohydrates
-            lastFat = nutritionData.fat
 
-            resetCelebrationsIfNeeded()
-
-            DispatchQueue.main.async {
-                if nutritionData.shouldPromptForNewGoal {
-                    presentPopup(.weightGoal)
-                }
-                checkForMissedMacroCelebrations()
-            }
-        }
-        .onAppear {
-            resetCelebrationsIfNeeded()
-
-            DispatchQueue.main.async {
-                if nutritionData.shouldPromptForNewGoal {
-                    presentPopup(.weightGoal)
-                }
-                checkForMissedMacroCelebrations()
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
-            resetCelebrationsIfNeeded()
-            DispatchQueue.main.async {
-                checkForMissedMacroCelebrations()
-            }
-        }
-        .onChange(of: nutritionData.shouldPromptForNewGoal) { _, newValue in
-            if newValue {
-                DispatchQueue.main.async {
-                    presentPopup(.weightGoal)
-                }
-            }
-        }
-
-        .onChange(of: nutritionData.calories) { _, newValue in
-            resetCelebrationsIfNeeded()
-            handleMetricCrossing(metric: .calories, oldValue: lastCalories, newValue: newValue)
-            lastCalories = newValue
-        }
-        .onChange(of: nutritionData.protein) { _, newValue in
-            resetCelebrationsIfNeeded()
-            handleMetricCrossing(metric: .protein, oldValue: lastProtein, newValue: newValue)
-            lastProtein = newValue
-        }
-        .onChange(of: nutritionData.carbohydrates) { _, newValue in
-            resetCelebrationsIfNeeded()
-            handleMetricCrossing(metric: .carbs, oldValue: lastCarbs, newValue: newValue)
-            lastCarbs = newValue
-        }
-        .onChange(of: nutritionData.fat) { _, newValue in
-            resetCelebrationsIfNeeded()
-            handleMetricCrossing(metric: .fat, oldValue: lastFat, newValue: newValue)
-            lastFat = newValue
-        }
-
-        .sheet(item: $activeSheet, onDismiss: {
-            handleReturnedToDashboardFromSheet()
-        }) { sheet in
-            switch sheet {
-            case .enterMeal:
-                EnterMealDataView()
-                    .environmentObject(nutritionData)
-
-            case .changeGoals:
-                ChangeGoalsView()
-                    .environmentObject(nutritionData)
-
-            case .updateWeight:
-                GoalDetailView(startOnUpdateWeight: true)
-                    .environmentObject(nutritionData)
-            }
-        }
-        .sheet(isPresented: $showingSearch, onDismiss: {
-            handleReturnedToDashboardFromSheet()
-        }) {
-            SearchView(nutritionData: nutritionData, selectedFoods: $selectedFoods, isForMeal: false)
-        }
-        .sheet(item: $selectedFood, onDismiss: {
-            handleReturnedToDashboardFromSheet()
-        }) { food in
-            FoodDetailView(food: food, nutritionData: nutritionData)
-        }
-        .sheet(isPresented: $showingManageCustom, onDismiss: {
-            handleReturnedToDashboardFromSheet()
-        }) {
-            ManageCustomView(nutritionData: nutritionData)
-        }
-        .sheet(isPresented: $showingProgress, onDismiss: {
-            handleReturnedToDashboardFromSheet()
-        }) {
-            ProgressLineGraphs(nutritionData: nutritionData)
-        }
-        .sheet(isPresented: $showingTodaysLog, onDismiss: {
-            handleReturnedToDashboardFromSheet()
-        }) {
-            TodaysLogView(nutritionData: nutritionData)
-        }
-
-        .alert(popupTitle(), isPresented: $showPopup) {
-            switch activePopup {
-            case .weightGoal:
-                Button("Change goals") {
-                    nutritionData.acknowledgeGoalAchievementPrompt()
-                    activeSheet = .changeGoals
-                    dismissPopupAndShowNext()
-                }
-
-                Button("Update weights") {
-                    nutritionData.acknowledgeGoalAchievementPrompt()
-                    activeSheet = .updateWeight
-                    dismissPopupAndShowNext()
-                }
-
-                Button("Not now", role: .cancel) {
-                    nutritionData.acknowledgeGoalAchievementPrompt()
-                    dismissPopupAndShowNext()
-                }
-
-            case let .macroSingle(_, _, button):
-                Button(button) {
-                    dismissPopupAndShowNext()
-                }
-
-            case .macroAllDone:
-                Button("Awesome!") {
-                    if pendingBigCelebration {
-                        pendingBigCelebration = false
-                        DispatchQueue.main.async {
-                            startBigCelebrationAnimation()
-                        }
-                    }
-                    dismissPopupAndShowNext()
-                }
-
-            case .none:
-                Button("OK") {
-                    dismissPopupAndShowNext()
-                }
-            }
-        } message: {
-            Text(popupMessage())
-        }
     }
 }
 
@@ -334,6 +280,110 @@ private extension DashboardView {
 }
 
 private extension DashboardView {
+    var waterCard: some View {
+        let iceBlue = Color(red: 0.35, green: 0.72, blue: 1.0)
+        let glasses: Double = nutritionData.waterOz
+        let goal: Double = nutritionData.waterGoal
+        let safeGoal = max(goal, 1.0)
+        let rawProgress = Double(glasses) / Double(safeGoal)
+        let capped = min(rawProgress, 1.0)
+        let met = rawProgress >= 1.0
+        let percent = Int((min(rawProgress, 1.0) * 100).rounded())
+
+        // Same eased sigmoid as macroGradientCard so gradient intensifies with progress
+        let eased: Double = {
+            let p = min(max(capped, 0), 1)
+            let k = 7.0
+            let x0 = 0.65
+            let y = 1.0 / (1.0 + exp(-k * (p - x0)))
+            let y0 = 1.0 / (1.0 + exp(-k * (0.0 - x0)))
+            let y1 = 1.0 / (1.0 + exp(-k * (1.0 - x0)))
+            return (y - y0) / (y1 - y0)
+        }()
+        let baseOpacity = min(0.13 + 0.30 * eased + (met ? 0.10 : 0.0), 0.55)
+        let strokeOpacity = min(0.15 + 0.25 * eased + (met ? 0.10 : 0.0), 0.50)
+
+        let overText: String? = glasses > goal ? "+\(Int(glasses - goal)) oz" : nil
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                HStack(spacing: 8) {
+                    Image(systemName: "drop.fill")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(iceBlue.opacity(0.95))
+                    Text("Hydration")
+                        .font(.subheadline)
+                        .fontWeight(.semibold)
+                }
+                Spacer()
+                Text("\(percent)%")
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+                    .monospacedDigit()
+                Image(systemName: met ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(met ? .green : .secondary)
+            }
+
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("\(Int(glasses)) / \(Int(goal)) oz")
+                    .font(.subheadline)
+                    .foregroundStyle(.primary)
+                    .monospacedDigit()
+                Spacer()
+                if let overText {
+                    Text(overText)
+                        .font(.caption)
+                        .fontWeight(.medium)
+                        .foregroundColor(Color(.secondaryLabel))
+                        .monospacedDigit()
+                }
+            }
+
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(Color(.tertiarySystemFill))
+                        .frame(height: 8)
+                    Capsule()
+                        .fill(
+                            LinearGradient(
+                                colors: [iceBlue.opacity(0.95), iceBlue.opacity(0.60)],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                        .frame(width: geo.size.width * CGFloat(capped), height: 8)
+                }
+            }
+            .frame(height: 8)
+        }
+        .padding(.vertical, 12)
+        .padding(.horizontal, 14)
+        .background(
+            RoundedRectangle(cornerRadius: 18)
+                .fill(
+                    LinearGradient(
+                        colors: [
+                            iceBlue.opacity(baseOpacity * 1.10),
+                            iceBlue.opacity(baseOpacity * 0.90),
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 18)
+                .stroke(iceBlue.opacity(strokeOpacity), lineWidth: met ? 1.5 : 1.0)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 18))
+        .onTapGesture { showingWaterTracker = true }
+        .animation(.spring(response: 0.22, dampingFraction: 0.72), value: glasses)
+        .animation(.easeInOut(duration: 0.25), value: capped)
+    }
+}
+
+private extension DashboardView {
     var todayKey: String {
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd"
@@ -388,6 +438,7 @@ private extension DashboardView {
         case .protein: "protein"
         case .carbs: "carbs"
         case .fat: "fat"
+        case .hydration: "hydration"
         }
     }
 
@@ -397,6 +448,7 @@ private extension DashboardView {
         case .protein: nutritionData.proteinGoal
         case .carbs: nutritionData.carbGoal
         case .fat: nutritionData.fatGoal
+        case .hydration: Double(nutritionData.waterGoal)
         }
     }
 
@@ -406,6 +458,7 @@ private extension DashboardView {
         case .protein: nutritionData.protein
         case .carbs: nutritionData.carbohydrates
         case .fat: nutritionData.fat
+        case .hydration: Double(nutritionData.waterOz)
         }
     }
 
@@ -415,7 +468,8 @@ private extension DashboardView {
     }
 
     func shownTargets() -> [MetricPreference] {
-        MetricPreference.allCases.filter { shows($0) }
+        // Exclude hydration from macro celebration tracking
+        MetricPreference.allCases.filter { shows($0) && $0 != .hydration }
     }
 
     func completedCountForShownTargets() -> Int {
@@ -449,6 +503,7 @@ private extension DashboardView {
         case .protein: "protein"
         case .carbs: "carb"
         case .fat: "fat"
+        case .hydration: "water"
         }
 
         let completed = completedCountForShownTargets()
@@ -490,6 +545,21 @@ private extension DashboardView {
     }
 
     func checkForMissedMacroCelebrations() {
+        // Check missed water celebration
+        if shows(.hydration) {
+            let waterMet = nutritionData.waterOz >= nutritionData.waterGoal
+            var celebrated = loadCelebratedSet()
+            if waterMet, !celebrated.contains("hydration") {
+                celebrated.insert("hydration")
+                saveCelebratedSet(celebrated)
+                presentPopup(.macroSingle(
+                    title: "You hit your hydration goal! 💧",
+                    message: "Great job staying hydrated today.",
+                    button: "Nice!"
+                ))
+            }
+        }
+
         triggerBigCelebrationIfNeeded()
 
         var celebrated = loadCelebratedSet()
@@ -538,6 +608,37 @@ private extension DashboardView {
         presentSingleMetricPopup(metric: metric)
     }
 
+    func handleWaterCrossing(oldValue: Double, newValue: Double) {
+        let goal = nutritionData.waterGoal
+        guard oldValue < goal, newValue >= goal else { return }
+
+        var celebrated = loadCelebratedSet()
+        let id = "hydration"
+        guard celebrated.contains(id) == false else { return }
+
+        celebrated.insert(id)
+        saveCelebratedSet(celebrated)
+
+        pulseMetricId("hydration")
+
+        presentPopup(.macroSingle(
+            title: "You hit your hydration goal! 💧",
+            message: "Great job staying hydrated today.",
+            button: "Nice!"
+        ))
+    }
+
+    func pulseMetricId(_ id: String) {
+        withAnimation(.easeOut(duration: 0.18)) {
+            _ = pulsingMetricIds.insert(id)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) {
+            withAnimation(.easeOut(duration: 0.18)) {
+                _ = pulsingMetricIds.remove(id)
+            }
+        }
+    }
+
     func pulseMetric(_ metric: MetricPreference) {
         let id = metricId(metric)
 
@@ -557,6 +658,7 @@ private extension DashboardView {
     }
 
     func handleReturnedToDashboardFromSheet() {
+        xpManager.triggerPendingLevelUpIfNeeded()
         resetCelebrationsIfNeeded()
 
         showPopup = false
@@ -574,6 +676,44 @@ private extension DashboardView {
 }
 
 private extension DashboardView {
+    @ViewBuilder
+    var xpOverlays: some View {
+        if showXPBurst {
+            VStack {
+                Spacer()
+                Text("+\(xpBurstAmount) XP")
+                    .font(.system(size: 22, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 10)
+                    .background(Capsule().fill(xpManager.currentLevel.color))
+                    .shadow(color: xpManager.currentLevel.color.opacity(0.4), radius: 8, y: 4)
+                    .transition(.asymmetric(
+                        insertion: .move(edge: .bottom).combined(with: .opacity),
+                        removal: .opacity
+                    ))
+                Spacer().frame(height: 120)
+            }
+            .zIndex(9)
+            .allowsHitTesting(false)
+        }
+
+        if showLevelUpOverlay {
+            LevelUpOverlayView(
+                levelNumber: xpManager.levelUpNumber,
+                levelName: xpManager.levelUpName,
+                levelColor: xpManager.levelUpColor,
+                onDismiss: {
+                    withAnimation(.easeOut(duration: 0.35)) {
+                        showLevelUpOverlay = false
+                    }
+                }
+            )
+            .transition(.opacity)
+            .zIndex(11)
+        }
+    }
+
     var headerSection: some View {
         let name = viewModel.currentUser?.fullname ?? "User"
         let dateString: String = {
@@ -581,44 +721,60 @@ private extension DashboardView {
             f.dateFormat = "EEEE, MMMM d"
             return f.string(from: Date())
         }()
+        let hour = Calendar.current.component(.hour, from: Date())
+        let greeting: String = {
+            switch hour {
+            case 5..<12: return "Good morning,"
+            case 12..<17: return "Good afternoon,"
+            default: return "Good evening,"
+            }
+        }()
         return VStack(alignment: .leading, spacing: 8) {
             Text(dateString)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-            Text("Welcome, \(name)")
+            Text("\(greeting) \(name)")
                 .font(.largeTitle)
                 .fontWeight(.semibold)
 
-            HStack(spacing: 6) {
-                if nutritionData.currentLoggingStreak > 0 {
+            // XP progress bar
+            VStack(spacing: 6) {
+                HStack {
                     HStack(spacing: 4) {
-                        Image(systemName: "pencil.circle.fill")
+                        Image(systemName: "star.fill")
                             .font(.caption2)
-                        Text("\(nutritionData.currentLoggingStreak) Day Logging Streak")
+                            .foregroundStyle(Color(red: 0.85, green: 0.65, blue: 0.13))
+                        Text("Lv.\(xpManager.currentLevel.level)  \(xpManager.currentLevel.name)")
                             .font(.caption2)
-                            .fontWeight(.medium)
+                            .fontWeight(.semibold)
+                            .foregroundStyle(xpManager.currentLevel.color)
                     }
-                    .foregroundColor(.blue)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Color.blue.opacity(0.1))
-                    .clipShape(Capsule())
+                    Spacer()
+                    Text("\(xpManager.xpIntoCurrentLevel) / \(xpManager.xpNeededForNextLevel) XP")
+                        .font(.caption2)
+                        .fontWeight(.medium)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
                 }
 
-                if nutritionData.allMacrosStreak > 0 {
-                    HStack(spacing: 4) {
-                        Image(systemName: "flame.fill")
-                            .font(.caption2)
-                        Text("\(nutritionData.allMacrosStreak) Day Nutrition Streak")
-                            .font(.caption2)
-                            .fontWeight(.medium)
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule()
+                            .fill(Color(.tertiarySystemFill))
+                            .frame(height: 8)
+                        Capsule()
+                            .fill(
+                                LinearGradient(
+                                    colors: [xpManager.currentLevel.color, xpManager.currentLevel.color.opacity(0.65)],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                            )
+                            .frame(width: max(8, geo.size.width * CGFloat(xpManager.progressToNextLevel)), height: 8)
+                            .animation(.spring(response: 0.5, dampingFraction: 0.75), value: xpManager.progressToNextLevel)
                     }
-                    .foregroundColor(.orange)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Color.orange.opacity(0.1))
-                    .clipShape(Capsule())
                 }
+                .frame(height: 8)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -682,7 +838,30 @@ private extension DashboardView {
                         unit: "g"
                     )
                 }
+
+                if shows(.hydration) {
+                    waterCard
+                }
             }
+
+            // Suggest a meal button
+            Button {
+                showingMealSuggestions = true
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "wand.and.stars")
+                        .font(.system(size: 14, weight: .semibold))
+                    Text("Suggest a meal")
+                        .font(.subheadline)
+                        .fontWeight(.semibold)
+                }
+                .foregroundStyle(Color(red: 0.48, green: 0.18, blue: 0.27))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+                .background(Color(red: 0.96, green: 0.63, blue: 0.72))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+            }
+            .buttonStyle(.plain)
 
             Divider()
 
@@ -697,20 +876,6 @@ private extension DashboardView {
         .clipShape(RoundedRectangle(cornerRadius: 16))
     }
 
-    var goalsSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            NavigationLink {
-                GoalDetailView()
-                    .environmentObject(nutritionData)
-            } label: {
-                GoalOverviewCard(
-                    nutritionData: nutritionData,
-                    onboardingData: onboardingData
-                )
-            }
-            .buttonStyle(.plain)
-        }
-    }
 }
 
 private extension DashboardView {
@@ -746,8 +911,8 @@ private extension DashboardView {
             return (y - y0) / (y1 - y0)
         }()
 
-        let baseOpacity = min(0.10 + 0.26 * eased + (met ? 0.10 : 0.0), 0.50)
-        let strokeOpacity = min(0.12 + 0.22 * eased + (met ? 0.10 : 0.0), 0.45)
+        let baseOpacity = min(0.13 + 0.30 * eased + (met ? 0.10 : 0.0), 0.55)
+        let strokeOpacity = min(0.15 + 0.25 * eased + (met ? 0.10 : 0.0), 0.50)
 
         let pulsing = isPulsing(metric)
         let pulseScale: CGFloat = pulsing ? 1.02 : (met ? 1.01 : 1.0)
@@ -849,6 +1014,22 @@ private extension DashboardView {
 }
 
 private extension DashboardView {
+    var nutritionScoreCard: some View {
+        NutritionScoreCard(
+            calories: nutritionData.calories,
+            calorieGoal: nutritionData.calorieGoal,
+            protein: nutritionData.protein,
+            proteinGoal: nutritionData.proteinGoal,
+            carbs: nutritionData.carbohydrates,
+            carbGoal: nutritionData.carbGoal,
+            fat: nutritionData.fat,
+            fatGoal: nutritionData.fatGoal,
+            waterOz: nutritionData.waterOz,
+            waterGoal: nutritionData.waterGoal,
+            showsHydration: shows(.hydration)
+        )
+    }
+
     var actionButtons: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Actions")
@@ -859,26 +1040,38 @@ private extension DashboardView {
                 actionTile(
                     icon: "magnifyingglass",
                     label: "Search Foods",
-                    tint: Color.blue
+                    tint: Color(red: 0.99, green: 0.41, blue: 0.41)
                 ) { showingSearch = true }
-
+                
                 actionTile(
                     icon: "fork.knife",
                     label: "My Foods & Meals",
-                    tint: Color.purple
+                    tint: Color(red: 0.98, green: 0.55, blue: 0.75)
                 ) { showingManageCustom = true }
 
                 actionTile(
-                    icon: "chart.bar.fill",
-                    label: "Progress",
-                    tint: Color.orange
-                ) { showingProgress = true }
+                    icon: "drop.fill",
+                    label: "Log Water",
+                    tint: Color(red: 0.35, green: 0.72, blue: 1.0)
+                ) { showingWaterTracker = true }
 
                 actionTile(
                     icon: "list.bullet.rectangle",
                     label: "Today's Log",
-                    tint: Color.teal
+                    tint: Color(red: 0.43, green: 0.91, blue: 0.72)
                 ) { showingTodaysLog = true }
+
+                actionTile(
+                    icon: "chart.bar.fill",
+                    label: "Progress",
+                    tint: Color(red: 0.99, green: 0.73, blue: 0.45)
+                ) { showingProgress = true }
+
+                actionTile(
+                    icon: "calendar.badge.clock",
+                    label: "History",
+                    tint: Color(red: 0.85, green: 0.71, blue: 1.0)
+                ) { showingHistory = true }
             }
         }
         .padding()
@@ -923,4 +1116,224 @@ private extension DashboardView {
         }
         .buttonStyle(.plain)
     }
+
 }
+// MARK: - ViewModifiers to break up type-checking
+
+private struct DashboardLifecycleModifier: ViewModifier {
+    @ObservedObject var nutritionData: NutritionData
+    @ObservedObject var xpManager: XPManager
+
+    @Binding var lastCalories: Double
+    @Binding var lastProtein: Double
+    @Binding var lastCarbs: Double
+    @Binding var lastFat: Double
+    @Binding var lastWaterOz: Double
+
+    @Binding var showingSearch: Bool
+    @Binding var showingWaterTracker: Bool
+    @Binding var showingManageCustom: Bool
+    @Binding var showingTodaysLog: Bool
+    @Binding var showingProgress: Bool
+    @Binding var showingHistory: Bool
+
+    @Binding var externalShowSearch: Bool
+    @Binding var externalShowWater: Bool
+    @Binding var externalShowManageCustom: Bool
+    @Binding var externalShowTodaysLog: Bool
+    @Binding var externalShowProgress: Bool
+    @Binding var externalShowHistory: Bool
+
+    @Binding var xpBurstAmount: Int
+    @Binding var showXPBurst: Bool
+    @Binding var showLevelUpOverlay: Bool
+
+    var shows: (MetricPreference) -> Bool
+    var resetCelebrationsIfNeeded: () -> Void
+    var presentPopup: (DashboardView.Popup) -> Void
+    var checkForMissedMacroCelebrations: () -> Void
+    var handleMetricCrossing: (MetricPreference, Double, Double) -> Void
+    var handleWaterCrossing: (Double, Double) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .task {
+                await nutritionData.loadDailyTotalsForCurrentUser()
+                await nutritionData.loadHistoryForCurrentUser()
+                await MainActor.run { nutritionData.evaluateGoalAchievementPromptFromOnboardingCache() }
+                lastCalories = nutritionData.calories
+                lastProtein = nutritionData.protein
+                lastCarbs = nutritionData.carbohydrates
+                lastFat = nutritionData.fat
+                lastWaterOz = nutritionData.waterOz
+                resetCelebrationsIfNeeded()
+                DispatchQueue.main.async {
+                    if nutritionData.shouldPromptForNewGoal { presentPopup(.weightGoal) }
+                    checkForMissedMacroCelebrations()
+                }
+            }
+            .onAppear {
+                xpManager.triggerPendingLevelUpIfNeeded()
+                resetCelebrationsIfNeeded()
+            }
+            .onChange(of: externalShowSearch) { _, v in if v { showingSearch = true; externalShowSearch = false } }
+            .onChange(of: externalShowWater) { _, v in if v { showingWaterTracker = true; externalShowWater = false } }
+            .onChange(of: externalShowManageCustom) { _, v in if v { showingManageCustom = true; externalShowManageCustom = false } }
+            .onChange(of: externalShowTodaysLog) { _, v in if v { showingTodaysLog = true; externalShowTodaysLog = false } }
+            .onChange(of: externalShowProgress) { _, v in if v { showingProgress = true; externalShowProgress = false } }
+            .onChange(of: externalShowHistory) { _, v in if v { showingHistory = true; externalShowHistory = false } }
+            .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+                resetCelebrationsIfNeeded()
+                DispatchQueue.main.async { checkForMissedMacroCelebrations() }
+            }
+            .onChange(of: nutritionData.shouldPromptForNewGoal) { _, newValue in
+                if newValue { DispatchQueue.main.async { presentPopup(.weightGoal) } }
+            }
+            .onChange(of: nutritionData.calories) { _, newValue in
+                resetCelebrationsIfNeeded()
+                handleMetricCrossing(.calories, lastCalories, newValue)
+                lastCalories = newValue
+            }
+            .onChange(of: nutritionData.protein) { _, newValue in
+                resetCelebrationsIfNeeded()
+                handleMetricCrossing(.protein, lastProtein, newValue)
+                lastProtein = newValue
+            }
+            .onChange(of: nutritionData.carbohydrates) { _, newValue in
+                resetCelebrationsIfNeeded()
+                handleMetricCrossing(.carbs, lastCarbs, newValue)
+                lastCarbs = newValue
+            }
+            .onChange(of: nutritionData.fat) { _, newValue in
+                resetCelebrationsIfNeeded()
+                handleMetricCrossing(.fat, lastFat, newValue)
+                lastFat = newValue
+            }
+            .onChange(of: nutritionData.waterOz) { _, newValue in
+                guard shows(.hydration) else { return }
+                resetCelebrationsIfNeeded()
+                handleWaterCrossing(lastWaterOz, newValue)
+                lastWaterOz = newValue
+                xpManager.checkAndAwardHydrationGoal(nutritionData: nutritionData)
+            }
+            .onChange(of: xpManager.showXPAnimation) { _, show in
+                guard show else { return }
+                xpBurstAmount = xpManager.lastAwardedXP
+                withAnimation(.spring(response: 0.4, dampingFraction: 0.7)) { showXPBurst = true }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
+                    withAnimation(.easeOut(duration: 0.3)) { showXPBurst = false }
+                }
+            }
+            .onChange(of: xpManager.showLevelUpAnimation) { _, show in
+                withAnimation(.easeIn(duration: 0.25)) { showLevelUpOverlay = show }
+            }
+    }
+}
+
+private struct DashboardSheetsModifier: ViewModifier {
+    @ObservedObject var nutritionData: NutritionData
+
+    @Binding var activeSheet: DashboardView.ActiveSheet?
+    @Binding var showingSearch: Bool
+    @Binding var selectedFood: Food?
+    @Binding var selectedFoods: [FoodWithServings]
+    @Binding var showingManageCustom: Bool
+    @Binding var showingProgress: Bool
+    @Binding var showingTodaysLog: Bool
+    @Binding var showingWaterTracker: Bool
+    @Binding var showingHistory: Bool
+    @Binding var showingMealSuggestions: Bool
+
+    var handleReturnedToDashboardFromSheet: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(item: $activeSheet, onDismiss: { handleReturnedToDashboardFromSheet() }) { sheet in
+                switch sheet {
+                case .enterMeal: EnterMealDataView().environmentObject(nutritionData)
+                case .changeGoals: ChangeGoalsView().environmentObject(nutritionData)
+                case .updateWeight: GoalDetailView(startOnUpdateWeight: true).environmentObject(nutritionData)
+                }
+            }
+            .sheet(isPresented: $showingSearch, onDismiss: { handleReturnedToDashboardFromSheet() }) {
+                SearchView(nutritionData: nutritionData, selectedFoods: $selectedFoods, isForMeal: false)
+            }
+            .sheet(item: $selectedFood, onDismiss: { handleReturnedToDashboardFromSheet() }) { food in
+                FoodDetailView(food: food, nutritionData: nutritionData)
+            }
+            .sheet(isPresented: $showingManageCustom, onDismiss: { handleReturnedToDashboardFromSheet() }) {
+                ManageCustomView(nutritionData: nutritionData)
+            }
+            .sheet(isPresented: $showingProgress, onDismiss: { handleReturnedToDashboardFromSheet() }) {
+                ProgressLineGraphs(nutritionData: nutritionData)
+            }
+            .sheet(isPresented: $showingTodaysLog, onDismiss: { handleReturnedToDashboardFromSheet() }) {
+                TodaysLogView(nutritionData: nutritionData)
+            }
+            .sheet(isPresented: $showingWaterTracker, onDismiss: { handleReturnedToDashboardFromSheet() }) {
+                WaterTrackerView().environmentObject(nutritionData)
+            }
+            .sheet(isPresented: $showingHistory, onDismiss: { handleReturnedToDashboardFromSheet() }) {
+                HistoryView().environmentObject(nutritionData)
+            }
+            .sheet(isPresented: $showingMealSuggestions, onDismiss: { handleReturnedToDashboardFromSheet() }) {
+                MealSuggestionsView().environmentObject(nutritionData)
+            }
+    }
+}
+
+private struct DashboardAlertModifier: ViewModifier {
+    @ObservedObject var nutritionData: NutritionData
+    @ObservedObject var xpManager: XPManager
+
+    var activePopup: DashboardView.Popup
+    @Binding var showPopup: Bool
+    @Binding var pendingBigCelebration: Bool
+    @Binding var activeSheet: DashboardView.ActiveSheet?
+
+    var popupTitle: () -> String
+    var popupMessage: () -> String
+    var dismissPopupAndShowNext: () -> Void
+    var startBigCelebrationAnimation: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .alert(popupTitle(), isPresented: $showPopup) {
+                alertButtons
+            } message: {
+                Text(popupMessage())
+            }
+    }
+
+    @ViewBuilder
+    private var alertButtons: some View {
+        switch activePopup {
+        case .weightGoal:
+            Button("Change goals") { nutritionData.acknowledgeGoalAchievementPrompt(); activeSheet = .changeGoals; dismissPopupAndShowNext() }
+            Button("Update weights") { nutritionData.acknowledgeGoalAchievementPrompt(); activeSheet = .updateWeight; dismissPopupAndShowNext() }
+            Button("Not now", role: .cancel) { nutritionData.acknowledgeGoalAchievementPrompt(); dismissPopupAndShowNext() }
+        case let .macroSingle(_, _, button):
+            Button(button) {
+                dismissPopupAndShowNext()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                    xpManager.checkAndAwardMacroGoals(nutritionData: nutritionData)
+                    xpManager.checkAndAwardHydrationGoal(nutritionData: nutritionData)
+                    xpManager.awardFoodLogged()
+                }
+            }
+        case .macroAllDone:
+            Button("Awesome!") {
+                if pendingBigCelebration { pendingBigCelebration = false; DispatchQueue.main.async { startBigCelebrationAnimation() } }
+                dismissPopupAndShowNext()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                    xpManager.checkAndAwardMacroGoals(nutritionData: nutritionData)
+                    xpManager.checkAndAwardHydrationGoal(nutritionData: nutritionData)
+                    xpManager.awardFoodLogged()
+                }
+            }
+        case .none:
+            Button("OK") { dismissPopupAndShowNext() }
+        }
+    }
+}
+

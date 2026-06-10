@@ -184,46 +184,45 @@ struct FoodDetailView: View {
                   let name = nutrient.name?.lowercased() else { continue }
 
             let unit = nutrient.unitName?.uppercased() ?? ""
-
-            let servingAmount = amount * servingAmount
+            let scaledAmount = amount * servingAmount
 
             // Match nutrient names to tracker categories and convert units if needed
             if !caloriesAdded, name.contains("energy") || name.contains("calories") {
                 // Convert kilojoules to kilocalories if needed (1 kcal = 4.184 kJ)
                 if unit.contains("KJ") {
-                    nutritionData.calories += servingAmount / 4.184
+                    nutritionData.calories += scaledAmount / 4.184
                 } else {
-                    nutritionData.calories += servingAmount
+                    nutritionData.calories += scaledAmount
                 }
                 caloriesAdded = true
             } else if !carbsAdded, name.contains("carbohydrate") {
                 // Convert to grams if needed
                 if unit.contains("MG") {
-                    nutritionData.carbohydrates += servingAmount / 1000.0
+                    nutritionData.carbohydrates += scaledAmount / 1000.0
                 } else {
-                    nutritionData.carbohydrates += servingAmount
+                    nutritionData.carbohydrates += scaledAmount
                 }
                 carbsAdded = true
             } else if !fatAdded, name.contains("total lipid") || name.contains("fat") {
                 // Convert to grams if needed
                 if unit.contains("MG") {
-                    nutritionData.fat += servingAmount / 1000.0
+                    nutritionData.fat += scaledAmount / 1000.0
                 } else {
-                    nutritionData.fat += servingAmount
+                    nutritionData.fat += scaledAmount
                 }
                 fatAdded = true
             } else if !proteinAdded, name.contains("protein") {
                 // Convert to grams if needed
                 if unit.contains("MG") {
-                    nutritionData.protein += servingAmount / 1000.0
+                    nutritionData.protein += scaledAmount / 1000.0
                 } else {
-                    nutritionData.protein += servingAmount
+                    nutritionData.protein += scaledAmount
                 }
                 proteinAdded = true
             }
         }
 
-        // Always add to history so Today's Log reflects every logged entry
+        // Pass servingAmount so the progress graph can also reflect the correct amount
         nutritionData.addToHistory(food: food)
     }
 }

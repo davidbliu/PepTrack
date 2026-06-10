@@ -9,7 +9,7 @@
 	<key>PLIST_VERSION</key>
 	<string>1</string>
 	<key>BUNDLE_ID</key>
-	<string>cse115.PepTrack</string>
+	<string>com.food.peptrack</string>
 	<key>PROJECT_ID</key>
 	<string>peptrack-profiles</string>
 	<key>STORAGE_BUCKET</key>
@@ -25,6 +25,6 @@
 	<key>IS_SIGNIN_ENABLED</key>
 	<true></true>
 	<key>GOOGLE_APP_ID</key>
-	<string>1:376900211827:ios:9584f9385d919814a4c606</string>
+	<string>1:376900211827:ios:e36ae0ea63225ed8a4c606</string>
 </dict>
 </plist>

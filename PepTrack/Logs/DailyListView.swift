@@ -25,6 +25,7 @@ class SoundManager {
 }
 
 struct DailyListView: View {
+    @EnvironmentObject var xpManager: XPManager
     @StateObject private var vm = DailyListItemViewModel()
     @State var isFullyCompleted = false
 
@@ -49,8 +50,13 @@ struct DailyListView: View {
                 ForEach(Array(vm.items.enumerated()), id: \.element.id) { index, item in
                     VStack(spacing: 0) {
                         Button {
+                            let wasCompleted = item.isCompleted
                             withAnimation(.spring(response: 0.3)) {
                                 vm.toggle(item)
+                            }
+                            // Award XP if task was just completed
+                            if !wasCompleted {
+                                xpManager.awardTaskCompleted()
                             }
                         } label: {
                             HStack(spacing: 12) {
@@ -85,6 +91,8 @@ struct DailyListView: View {
                     isFullyCompleted = vm.progress >= 1.0
                 }
                 if vm.progress >= 1.0 {
+                    // Award all-tasks bonus
+                    xpManager.awardAllTasksBonus()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                         withAnimation {
                             isFullyCompleted = false
@@ -121,4 +129,5 @@ struct DailyListView: View {
 
 #Preview {
     DailyListView()
+        .environmentObject(XPManager())
 }

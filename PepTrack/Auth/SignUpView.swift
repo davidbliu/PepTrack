@@ -20,148 +20,159 @@ struct SignUpView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                LinearGradient(
-                    colors: [
-                        Color(.systemBackground),
-                        Color(.systemGroupedBackground),
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .ignoresSafeArea()
+                Color(.systemGroupedBackground)
+                    .ignoresSafeArea()
 
                 ScrollView {
-                    VStack(spacing: 20) {
-                        header
+                    VStack(spacing: 24) {
 
-                        VStack(spacing: 18) {
-                            VStack(spacing: 16) {
-                                InputView(text: $email,
-                                          title: "Email Address",
-                                          placeholder: "name@example.com")
-                                    .autocapitalization(.none)
+                        // Hero
+                        VStack(spacing: 12) {
+                            Image("Pepcheck")
+                                .resizable()
+                                .scaledToFit()
+                                .frame(width: 100, height: 100)
+                                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                                .shadow(color: .black.opacity(0.12), radius: 14, y: 8)
 
-                                InputView(text: $fullname,
-                                          title: "Full Name",
-                                          placeholder: "Enter your name")
-                                    .autocapitalization(.words)
+                            VStack(spacing: 4) {
+                                Text("Welcome to")
+                                    .font(.system(size: 17, weight: .medium, design: .rounded))
+                                    .foregroundStyle(.secondary)
 
-                                InputView(text: $password,
-                                          title: "Password",
-                                          placeholder: "Create a password",
-                                          isSecureField: true)
-
-                                if !password.isEmpty {
-                                    VStack(alignment: .leading) {
-                                        PasswordReq(met: password.count >= 8, text: "At least 8 characters")
-                                        PasswordReq(met: password.contains(where: \.isUppercase), text: "Uppercase letter")
-                                        PasswordReq(met: password.contains(where: \.isNumber), text: "Number")
-                                        PasswordReq(met: password.contains(where: { "!@#$%^&*".contains($0) }), text: "Special character (!@#$%^&*)")
-                                    }
-                                    .font(.caption)
-                                    .padding(.leading, 2)
-                                }
-
-                                ZStack(alignment: .trailing) {
-                                    InputView(text: $confirmPassword,
-                                              title: "Confirm Password",
-                                              placeholder: "Re-enter password",
-                                              isSecureField: true)
-
-                                    if !password.isEmpty, !confirmPassword.isEmpty {
-                                        if password == confirmPassword {
-                                            Image(systemName: "checkmark.circle.fill")
-                                                .imageScale(.large)
-                                                .fontWeight(.bold)
-                                                .foregroundColor(Color(.systemGreen))
-                                                .padding(.trailing, 6)
-                                        } else {
-                                            Image(systemName: "xmark.circle.fill")
-                                                .imageScale(.large)
-                                                .fontWeight(.bold)
-                                                .foregroundColor(Color(.systemRed))
-                                                .padding(.trailing, 6)
-                                        }
-                                    }
-                                }
+                                Text("PEPTRACK")
+                                    .font(.system(size: 30, weight: .bold, design: .rounded))
+                                    .tracking(1.4)
                             }
 
-                            Button {
-                                UIApplication.shared.sendAction(
-                                    #selector(UIResponder.resignFirstResponder),
-                                    to: nil, from: nil, for: nil
-                                )
-
-                                Task {
-                                    try await viewModel.createUser(withEmail: email,
-                                                                   password: password,
-                                                                   fullname: fullname)
-                                }
-                            } label: {
-                                HStack(spacing: 10) {
-                                    Text("CREATE ACCOUNT")
-                                        .fontWeight(.semibold)
-                                    Image(systemName: "arrow.right")
-                                }
-                                .foregroundColor(.white)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 52)
-                            }
-                            .background(Color(.systemBlue))
-                            .disabled(!formIsValid)
-                            .opacity(formIsValid ? 1.0 : 0.5)
-                            .cornerRadius(14)
-                            .padding(.top, 6)
-
-                            Button {
-                                showSignUp = false
-                            } label: {
-                                authLinkText("Already have an account?", "Sign In", promptSecondary: true)
-                            }
-                            .padding(.top, 6)
+                            Text("Create an account to start tracking your nutrition goals.")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 24)
                         }
-                        .padding(18)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                        .padding(.top, 20)
+
+                        // Form card
+                        VStack(spacing: 0) {
+                            // Email
+                            HStack(spacing: 12) {
+                                Image(systemName: "envelope")
+                                    .font(.system(size: 15, weight: .medium))
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 20)
+                                TextField("Email address", text: $email)
+                                    .keyboardType(.emailAddress)
+                                    .autocapitalization(.none)
+                                    .autocorrectionDisabled()
+                            }
+                            .padding(16)
+
+                            Divider().padding(.leading, 48)
+
+                            // Full name
+                            HStack(spacing: 12) {
+                                Image(systemName: "person")
+                                    .font(.system(size: 15, weight: .medium))
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 20)
+                                TextField("Full name", text: $fullname)
+                                    .autocapitalization(.words)
+                            }
+                            .padding(16)
+
+                            Divider().padding(.leading, 48)
+
+                            // Password
+                            HStack(spacing: 12) {
+                                Image(systemName: "lock")
+                                    .font(.system(size: 15, weight: .medium))
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 20)
+                                SecureField("Create a password", text: $password)
+                            }
+                            .padding(16)
+
+                            // Password requirements (inline, no extra card)
+                            if !password.isEmpty {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    PasswordReq(met: password.count >= 8, text: "At least 8 characters")
+                                    PasswordReq(met: password.contains(where: \.isUppercase), text: "Uppercase letter")
+                                    PasswordReq(met: password.contains(where: \.isNumber), text: "Number")
+                                    PasswordReq(met: password.contains(where: { "!@#$%^&*".contains($0) }), text: "Special character (!@#$%^&*)")
+                                }
+                                .font(.caption)
+                                .padding(.horizontal, 48)
+                                .padding(.bottom, 10)
+                            }
+
+                            Divider().padding(.leading, 48)
+
+                            // Confirm password
+                            HStack(spacing: 12) {
+                                Image(systemName: "lock.fill")
+                                    .font(.system(size: 15, weight: .medium))
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 20)
+                                SecureField("Confirm password", text: $confirmPassword)
+
+                                if !password.isEmpty, !confirmPassword.isEmpty {
+                                    Image(systemName: password == confirmPassword ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                        .foregroundStyle(password == confirmPassword ? Color.green : Color.red)
+                                }
+                            }
+                            .padding(16)
+                        }
+                        .background(Color(.secondarySystemGroupedBackground))
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
                                 .stroke(Color(.separator).opacity(0.25), lineWidth: 1)
                         )
-                        .padding(.horizontal, 18)
 
-                        Spacer(minLength: 24)
+                        // Create account button
+                        Button {
+                            UIApplication.shared.sendAction(
+                                #selector(UIResponder.resignFirstResponder),
+                                to: nil, from: nil, for: nil
+                            )
+                            Task {
+                                try await viewModel.createUser(
+                                    withEmail: email,
+                                    password: password,
+                                    fullname: fullname
+                                )
+                            }
+                        } label: {
+                            Text("Create Account")
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundColor(.white)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 50)
+                                .background(formIsValid ? Color.blue : Color.blue.opacity(0.4))
+                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+                        .disabled(!formIsValid)
+
+                        // Sign in link
+                        Button {
+                            showSignUp = false
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text("Already have an account?")
+                                    .foregroundStyle(.secondary)
+                                Text("Sign In")
+                                    .fontWeight(.semibold)
+                                    .foregroundStyle(.blue)
+                            }
+                            .font(.system(size: 14))
+                        }
+                        .padding(.bottom, 24)
                     }
-                    .padding(.top, 10)
+                    .padding(.horizontal, 20)
                 }
             }
         }
-    }
-
-    private var header: some View {
-        VStack(spacing: 10) {
-            Image("Peptra Logo")
-                .resizable()
-                .scaledToFit()
-                .frame(width: 92, height: 92)
-                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .shadow(radius: 10, y: 6)
-                .padding(.top, 20)
-
-            Text("Welcome to")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-
-            Text("PEPTRACK")
-                .font(.system(size: 28, weight: .bold, design: .rounded))
-                .tracking(1.2)
-
-            Text("Create an account to start tracking your nutrition goals.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 18)
-                .padding(.top, 2)
-        }
-        .padding(.bottom, 6)
     }
 }
 
@@ -170,11 +181,11 @@ struct PasswordReq: View {
     let text: String
 
     var body: some View {
-        HStack {
+        HStack(spacing: 6) {
             Image(systemName: met ? "checkmark.circle.fill" : "circle")
-                .foregroundColor(met ? .green : .gray)
+                .foregroundStyle(met ? Color.green : Color(.tertiaryLabel))
             Text(text)
-                .foregroundColor(met ? .primary : .secondary)
+                .foregroundStyle(met ? .primary : .secondary)
         }
     }
 }
@@ -185,9 +196,9 @@ private extension SignUpView {
             && email.contains("@")
             && !password.isEmpty
             && password.count >= 8
-            && password.contains(where: \.isUppercase) // Has uppercase
-            && password.contains(where: \.isNumber) // Has #
-            && password.contains(where: { "!@#$%^&*".contains($0) }) // Has special character
+            && password.contains(where: \.isUppercase)
+            && password.contains(where: \.isNumber)
+            && password.contains(where: { "!@#$%^&*".contains($0) })
             && confirmPassword == password
             && !fullname.isEmpty
     }
